@@ -5,7 +5,6 @@ const { fail, wrap, toCentavos, idParam } = require('../lib/http');
 const { imageUpload, saveImage } = require('../lib/upload');
 const { packInclude, shapeItem, validatePacks } = require('../lib/packs');
 
-const UNITS = ['pc', 'pack', 'kg', 'sack', 'box', 'bottle', 'can'];
 router.param('id', idParam('Item not found.'));
 
 const include = { category: { select: { id: true, name: true } }, ...packInclude };
@@ -43,10 +42,8 @@ function parse(b, partial) {
     if (Number.isNaN(c)) fields.cost = 'Enter a valid cost price.';
     else data.costPrice = c;
   }
-  if (has(b, 'unit') && String(b.unit).trim() !== '') {
-    if (!UNITS.includes(b.unit)) fields.unit = 'Choose a unit.';
-    else data.unit = b.unit;
-  }
+  // Checked against the units table by checkUnit() (async).
+  if (has(b, 'unit') && String(b.unit).trim() !== '') data.unit = String(b.unit).trim();
   if (has(b, 'description')) data.description = String(b.description).trim() || null;
   if (has(b, 'sku')) data.sku = String(b.sku).trim() || null;
   if (has(b, 'categoryId')) {
@@ -55,6 +52,14 @@ function parse(b, partial) {
     if (data.categoryId !== null && !Number.isInteger(data.categoryId)) fields.categoryId = 'Choose a category.';
   }
   return { fields, data };
+}
+
+// The unit must be an active entry of the admin-managed units list. An item may keep its current unit
+// after that unit is deactivated.
+async function checkUnit(data, fields, current) {
+  if (data.unit === undefined || data.unit === current) return;
+  const u = await prisma.unit.findUnique({ where: { code: data.unit } });
+  if (!u || !u.active) fields.unit = 'Choose a unit.';
 }
 
 // Parses and validates b.packs (JSON string or array). Returns { error, fields } | { packs, warnings } | {} when absent.
@@ -119,6 +124,7 @@ const editors = [authenticate, requireRole('MANAGER', 'INVENTORY')];
 
 router.post('/', ...editors, imageUpload.single('photo'), wrap(async (req, res) => {
   const { fields, data } = parse(req.body, false);
+  await checkUnit(data, fields);
   if (Object.keys(fields).length) return fail(res, 400, 'Check the highlighted fields.', fields);
   const pk = await parsePacks(req.body, data.sellingPrice);
   if (pk.error) return fail(res, 400, pk.error, pk.fields);
@@ -142,6 +148,7 @@ router.put('/:id', ...editors, imageUpload.single('photo'), wrap(async (req, res
   const existing = await prisma.item.findUnique({ where: { id } });
   if (!existing) return fail(res, 404, 'Item not found.');
   const { fields, data } = parse(req.body, true);
+  await checkUnit(data, fields, existing.unit);
   if (Object.keys(fields).length) return fail(res, 400, 'Check the highlighted fields.', fields);
   const pk = await parsePacks(req.body, data.sellingPrice !== undefined ? data.sellingPrice : existing.sellingPrice, id);
   if (pk.error) return fail(res, 400, pk.error, pk.fields);

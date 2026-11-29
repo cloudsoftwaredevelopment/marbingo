@@ -43,7 +43,7 @@ export default [
         'Enter the **Item name** (required), for example "Jasmine rice, 1 kg". Add a **Description** if useful.',
         'Pick a **Category** and scan or type the **SKU / barcode**. The SKU must be unique.',
         'Enter **Quantity in stock** (required). This opening quantity is recorded in the stock ledger.',
-        'Choose the **Unit** the item is sold in (pc, kg, and so on) and set the **Reorder level**.',
+        'Choose the **Unit** the item is sold in (pc, kg, and so on) and set the **Reorder level**. Managers can add more units under Admin → Units.',
         'Enter the **Cost price** and the **Selling price** (required). The **Margin per unit** shows beside them.',
         'Optionally add packs - see [[items-pack-prices]] - and upload a **Photo**.',
         'Click **Save item**, or **Save & add another** to keep entering items quickly.',

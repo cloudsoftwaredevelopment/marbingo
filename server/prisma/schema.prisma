@@ -313,6 +313,19 @@ model TrackCache {
 }
 
 /// Admin-managed pack names (Dozen, Box, Crate, Case, Sack, …). Each item sets its own size/price in ItemPack.
+/// Admin-managed units of measure. Items keep the unit's `code` in `items.unit` (plain text, also synced to tablets),
+/// so a code never changes once created; name and plural are display-only.
+model Unit {
+  id     Int     @id @default(autoincrement())
+  code   String  @unique
+  name   String
+  plural String
+  sort   Int     @default(0)
+  active Boolean @default(true)
+
+  @@map("units")
+}
+
 model PackType {
   id          Int        @id @default(autoincrement())
   name        String     @unique

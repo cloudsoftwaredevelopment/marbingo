@@ -12,16 +12,24 @@ export function pesoCompact(c) {                                                
   return '₱' + Math.round(n);
 }
 
-export const UNITS = [
-  { id: 'pc', label: 'Piece', plural: 'pcs' },
-  { id: 'pack', label: 'Pack', plural: 'packs' },
-  { id: 'kg', label: 'Kilogram', plural: 'kg' },
-  { id: 'sack', label: 'Sack', plural: 'sacks' },
-  { id: 'box', label: 'Box', plural: 'boxes' },
-  { id: 'bottle', label: 'Bottle', plural: 'bottles' },
-  { id: 'can', label: 'Can', plural: 'cans' }
+// Units of measure: the admin-managed list from GET /api/units (loaded by lib/units.js). These built-ins are
+// only used until it arrives. Shape: { id: code, label: name, plural, active }.
+const DEFAULT_UNITS = [
+  { id: 'pc', label: 'Piece', plural: 'pcs', active: true },
+  { id: 'pack', label: 'Pack', plural: 'packs', active: true },
+  { id: 'kg', label: 'Kilogram', plural: 'kg', active: true },
+  { id: 'sack', label: 'Sack', plural: 'sacks', active: true },
+  { id: 'box', label: 'Box', plural: 'boxes', active: true },
+  { id: 'bottle', label: 'Bottle', plural: 'bottles', active: true },
+  { id: 'can', label: 'Can', plural: 'cans', active: true }
 ];
-export const unitPlural = (id) => UNITS.find((u) => u.id === id)?.plural || id;
+let units = DEFAULT_UNITS;
+export const getUnits = () => units;
+export function setUnits(rows) {
+  if (Array.isArray(rows) && rows.length) units = rows.map((u) => ({ id: u.code, label: u.name, plural: u.plural, active: !!u.active }));
+  return units;
+}
+export const unitPlural = (id) => units.find((u) => u.id === id)?.plural || id;
 
 export const ROLE_LABELS = { MANAGER: 'Manager', INVENTORY: 'Inventory staff', CASHIER: 'Cashier', AGENT: 'Field agent' };
 

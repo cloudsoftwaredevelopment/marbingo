@@ -29,6 +29,7 @@ After `schema.prisma` changes: `npx prisma migrate dev`.
 - "Today" chart has `Before 7a` / `After 7p` buckets, shown only when they have sales, so bars always sum to Gross sales.
 - Client shows times/dates in Asia/Manila explicitly (`timeZone` option), never browser-local.
 - **Pack pricing** (`docs/pricing.md`): items sell retail per base unit (`selling_price`) plus optional packs (`item_packs`: admin-managed `pack_types` like Dozen/Box/Crate/Case/Sack, per-item size + whole-pack price). Every sale/order line is priced by `priceQty` (cheapest mix of packs + loose; DP, ties → fewer loose → fewer packs) and stores its `breakdown`. The engine exists 3× — `server/src/lib/pricing.js` (authoritative), `client/src/lib/pricing.js`, android `core/.../pricing/Pricing.kt` — and **all must pass `docs/pricing-vectors.json`** (`server npm test`, `client npm test`, `:core:testDebugUnitTest`). Change the reference, regenerate vectors, port. Order lines keep a `pricing` snapshot so partial deliveries re-price from order-time prices. Changing an item's packs or a pack type bumps `items.updated_at` so tablets re-sync them.
+- **Units** are admin-managed (`units` table, `routes/units.js`, Admin → Units). `items.unit` stores the unit's immutable `code` as plain text (tablets just display it); validation in `lib/units.js`, item create/edit requires an active unit (an item may keep a deactivated one). Client labels/plurals come from `lib/units.js` → `format.js#unitPlural`.
 - Roles: MANAGER, INVENTORY, CASHIER, AGENT. Server: `requireRole()`; client mirror: `client/src/lib/roles.js`.
 - Styling: tokens in `client/src/styles/tokens.css`, shared classes in `global.css`.
 - Branding: the official logo is a static asset in a white rounded tile — web `client/public/logo.png` via `components/BrandMark.jsx` (sidebar, mobile top bar, login; favicons in `client/public/`), Android `res/drawable-nodpi/brand_logo.png` via `BrandLogo()` (sign-in, update-required) plus the launcher icons (white background). The Admin "logo letters" (`shopMark`) now only appear on the Android Settings screen (`ShopMark()`).
@@ -48,7 +49,7 @@ After `schema.prisma` changes: `npx prisma migrate dev`.
 | Trucks (`/trucks`): view, request load/top-up/return, count | ✅ | ✅ | | |
 | Trucks: CRUD, open period (approve beginning inventory), approve transfers, close | ✅ | | | |
 | Sell from truck (Android) | ✅ | | | truck agents only |
-| Admin (users, categories, pack types, shop name + logo letters, tracking schedule) | ✅ | | | |
+| Admin (users, categories, units, pack types, shop name + logo letters, tracking schedule) | ✅ | | | |
 
 ## Demo logins (password `marbingo123`)
 maria@ (Manager) · jose@ (Inventory) · ana@ (Cashier) · ramon@ (Agent) — all `@marbingo.test`.

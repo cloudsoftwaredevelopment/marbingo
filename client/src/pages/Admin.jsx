@@ -2,10 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import api, { apiError } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { ROLE_LABELS } from '../lib/format';
+import { loadUnits } from '../lib/units';
 import '../styles/forms.css';
 
 const ROLES = ['MANAGER', 'INVENTORY', 'CASHIER', 'AGENT'];
-const TABS = [['users', 'Users'], ['categories', 'Categories'], ['packs', 'Pack types'], ['shop', 'Shop'], ['tracking', 'Tracking']];
+const TABS = [['users', 'Users'], ['categories', 'Categories'], ['units', 'Units'], ['packs', 'Pack types'], ['shop', 'Shop'], ['tracking', 'Tracking']];
 
 function Users() {
   const { user: me } = useAuth();
@@ -141,6 +142,111 @@ function Categories() {
                       <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
                         <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setEditing(c.id); setEditName(c.name); }}>Rename</button>
                         <button type="button" className="btn btn-ghost btn-sm" style={{ color: 'var(--danger)' }} onClick={() => del(c)}>Delete</button>
+                      </div>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Units() {
+  const [units, setUnitRows] = useState([]);
+  const blank = { name: '', code: '', plural: '' };
+  const [f, setF] = useState(blank);
+  const [fe, setFe] = useState({});
+  const [editing, setEditing] = useState(null);
+  const [ed, setEd] = useState({ name: '', plural: '' });
+  const [err, setErr] = useState('');
+  const load = useCallback(() => { api.get('/units', { params: { counts: 1 } }).then((r) => setUnitRows(r.data)).catch((e) => setErr(apiError(e).message)); }, []);
+  useEffect(load, [load]);
+
+  const run = async (fn) => {
+    setErr(''); setFe({});
+    try { await fn(); load(); loadUnits(true).catch(() => {}); return true; } catch (e) { const x = apiError(e); setErr(x.message); setFe(x.fields || {}); return false; }
+  };
+  const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
+
+  const add = (e) => {
+    e.preventDefault();
+    if (!f.name.trim()) { setFe({ name: 'Enter a name.' }); return; }
+    run(async () => { await api.post('/units', { name: f.name, code: f.code, plural: f.plural }); setF(blank); });
+  };
+  const save = (e) => {
+    e.preventDefault();
+    run(async () => { await api.put('/units/' + editing, { name: ed.name, plural: ed.plural }); setEditing(null); });
+  };
+  const del = (u) => {
+    if (window.confirm(`Delete the unit “${u.name}”?`)) run(() => api.delete('/units/' + u.id));
+  };
+  const inp = (k, extra = '') => 'input' + extra + (fe[k] ? ' invalid' : '');
+
+  return (
+    <>
+      {err && <div role="alert" className="banner-err">{err}</div>}
+      <form className="card inline-form" onSubmit={add} noValidate>
+        <div className="field" style={{ flex: '1 1 180px' }}>
+          <label htmlFor="un-name">New unit</label>
+          <input id="un-name" className={inp('name')} value={f.name} onChange={set('name')} placeholder="e.g. Roll" aria-invalid={!!fe.name} />
+          {fe.name && <span className="err">{fe.name}</span>}
+        </div>
+        <div className="field" style={{ flex: '0 1 150px' }}>
+          <label htmlFor="un-code">Short code (optional)</label>
+          <input id="un-code" className={inp('code', ' mono')} value={f.code} onChange={set('code')} placeholder="e.g. roll" aria-invalid={!!fe.code} aria-describedby="un-help" />
+          {fe.code && <span className="err">{fe.code}</span>}
+        </div>
+        <div className="field" style={{ flex: '0 1 150px' }}>
+          <label htmlFor="un-plural">Plural (optional)</label>
+          <input id="un-plural" className={inp('plural')} value={f.plural} onChange={set('plural')} placeholder="e.g. rolls" aria-invalid={!!fe.plural} aria-describedby="un-help" />
+          {fe.plural && <span className="err">{fe.plural}</span>}
+        </div>
+        <button type="submit" className="btn btn-primary">Add unit</button>
+        <p id="un-help" className="page-sub" style={{ margin: 0, flexBasis: '100%' }}>
+          The short code is what shows after quantities (receipts, tablets): “1 roll”. It is taken from the name if left blank and cannot be changed later.
+        </p>
+      </form>
+      <div className="card">
+        <h2 className="h2" style={{ marginBottom: 4 }}>Units</h2>
+        <p className="page-sub" style={{ margin: '0 0 12px' }}>The units an item can be counted and sold in. A unit in use can be deactivated but not deleted. For bundles like a dozen or a crate of 24, add a pack type instead.</p>
+        <div className="table-wrap">
+          <table className="tbl" style={{ minWidth: 620 }}>
+            <thead><tr><th>Name</th><th>Code</th><th>Plural</th><th className="num">Items</th><th>Active</th><th><span className="sr-only">Actions</span></th></tr></thead>
+            <tbody>
+              {units.map((u) => (
+                <tr key={u.id}>
+                  {editing === u.id ? (
+                    <td colSpan={4}>
+                      <form className="row-actions" onSubmit={save}>
+                        <input className="input" aria-label={`Name for ${u.name}`} value={ed.name} onChange={(e) => setEd((p) => ({ ...p, name: e.target.value }))} autoFocus style={{ width: 160 }} />
+                        <span className="mono" title="The code cannot be changed">{u.code}</span>
+                        <input className="input" aria-label={`Plural for ${u.name}`} placeholder="Plural" value={ed.plural} onChange={(e) => setEd((p) => ({ ...p, plural: e.target.value }))} style={{ width: 120 }} />
+                        <button type="submit" className="btn btn-primary btn-sm">Save</button>
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(null)}>Cancel</button>
+                      </form>
+                    </td>
+                  ) : (
+                    <>
+                      <td>{u.name}</td>
+                      <td className="mono">{u.code}</td>
+                      <td>{u.plural}</td>
+                      <td className="num">{u.itemCount ?? 0}</td>
+                    </>
+                  )}
+                  <td>
+                    <button type="button" className={'btn btn-sm ' + (u.active ? 'btn-secondary' : 'btn-ghost')} style={u.active ? undefined : { border: '1px solid var(--input-border)' }} aria-pressed={!!u.active} aria-label={`${u.name} is ${u.active ? 'active' : 'inactive'}`} onClick={() => run(() => api.put('/units/' + u.id, { active: !u.active }))}>
+                      {u.active ? 'Active' : 'Inactive'}
+                    </button>
+                  </td>
+                  <td>
+                    {editing !== u.id && (
+                      <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setEditing(u.id); setEd({ name: u.name, plural: u.plural }); }}>Edit</button>
+                        <button type="button" className="btn btn-ghost btn-sm" style={{ color: 'var(--danger)' }} onClick={() => del(u)}>Delete</button>
                       </div>
                     )}
                   </td>
@@ -344,6 +450,7 @@ export default function Admin() {
       </div>
       {tab === 'users' && <Users />}
       {tab === 'categories' && <Categories />}
+      {tab === 'units' && <Units />}
       {tab === 'packs' && <PackTypes />}
       {tab === 'shop' && <Shop />}
       {tab === 'tracking' && <Tracking />}

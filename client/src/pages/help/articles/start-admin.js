@@ -51,7 +51,7 @@ export default [
       { type: 'list', items: [
         'Everything: Sales report, Items, Add item, Record sale, Orders, Stores, Trucks, Ecosystem Map and Admin.',
         'Only Managers can approve truck loads, top-ups and transfers, and close truck periods.',
-        'Only Managers can manage users, categories, pack types, shop name and the tracking schedule.',
+        'Only Managers can manage users, categories, units, pack types, shop name and the tracking schedule.',
         'Managers can take field orders in the Android app and sell from a truck.',
       ] },
       { type: 'h', text: 'Inventory staff' },
@@ -211,12 +211,12 @@ export default [
   },
   {
     id: 'admin-categories-packs',
-    title: 'Manage categories and pack types',
+    title: 'Manage categories, units and pack types',
     app: 'web',
     category: 'Admin & account',
     roles: ['MANAGER'],
-    summary: 'Add, rename and delete item categories, and set up pack types like Dozen, Box and Sack.',
-    keywords: ['category', 'categories', 'pack', 'dozen', 'box', 'crate', 'case', 'sack', 'default size', 'wholesale'],
+    summary: 'Add, rename and delete item categories, add units like Roll or Liter, and set up pack types like Dozen, Box and Sack.',
+    keywords: ['category', 'categories', 'unit', 'units', 'new unit', 'roll', 'liter', 'meter', 'pack', 'dozen', 'box', 'crate', 'case', 'sack', 'default size', 'wholesale'],
     blocks: [
       { type: 'h', text: 'Categories' },
       { type: 'p', text: 'Categories group your items, for example Rice or Canned goods. Open **Admin**, then the **Categories** tab.' },
@@ -226,6 +226,20 @@ export default [
         'Delete: press **Delete** and confirm. The items in that category are kept, but they will have no category.',
         'The **Items** column shows how many items use each category.',
       ] },
+      { type: 'h', text: 'Units' },
+      { type: 'p', text: 'A unit is what an item is counted and sold in, such as Piece, Kilogram or Bottle. Open the **Units** tab to add your own, for example Roll, Liter or Tray.' },
+      { type: 'steps', items: [
+        'Type the name under **New unit**, for example Roll.',
+        'Optionally type a **Short code**. This is what shows after quantities on screens, receipts and tablets ("3 roll"). If left blank it is taken from the name. It cannot be changed later.',
+        'Optionally type the **Plural** ("rolls"). If left blank it is filled in for you.',
+        'Press **Add unit**. It now appears in the **Unit** list when adding or editing an item.',
+      ] },
+      { type: 'list', items: [
+        'Press **Edit** to change the name or plural, then **Save**.',
+        'The **Active** button hides a unit from the Unit list. Items already using it keep it.',
+        '**Delete** works only for units no item uses. If a unit is in use, set it to **Inactive** instead.',
+      ] },
+      { type: 'note', text: 'Use a unit for how one item is counted. To sell a bundle of units at a lower price, such as a Dozen or a Crate of 24, use a pack type instead.' },
       { type: 'h', text: 'Pack types' },
       { type: 'p', text: 'A pack type is a bundle you can sell an item in at a lower price, such as a Dozen, Box, Crate, Case or Sack. Open the **Pack types** tab to set up the list. Prices and sizes for each item are set when you add or edit that item.' },
       { type: 'steps', items: [
