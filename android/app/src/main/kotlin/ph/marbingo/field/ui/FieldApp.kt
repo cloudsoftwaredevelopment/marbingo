@@ -26,6 +26,8 @@ import ph.marbingo.field.ui.orders.*
 import ph.marbingo.field.ui.receipt.ReceiptScreen
 import ph.marbingo.field.ui.receipt.ReceiptViewModel
 import ph.marbingo.field.ui.scanner.ScannerScreen
+import ph.marbingo.field.ui.visit.VisitScreen
+import ph.marbingo.field.ui.visit.VisitViewModel
 import ph.marbingo.field.ui.settings.SettingsScreen
 import ph.marbingo.field.ui.settings.SettingsViewModel
 import ph.marbingo.field.ui.stores.*
@@ -166,5 +168,10 @@ private fun AppNav(session: Session?) {
             NewOrderScreen(vm, nav, e, storeUuid)
         }
         composable(Routes.SCAN) { ScannerScreen(nav) }
+        composable(Routes.VISIT, arguments = listOf(navArgument("store") { type = NavType.StringType })) { e ->
+            val storeUuid = e.arguments?.getString("store").orEmpty()
+            val vm: VisitViewModel = viewModel(e, factory = vmFactory { VisitViewModel(deps, storeUuid) })
+            VisitScreen(vm, nav)
+        }
     }
 }

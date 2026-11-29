@@ -15,7 +15,7 @@ import org.robolectric.RobolectricTestRunner
 import ph.marbingo.field.data.db.*
 
 /**
- * Room schema 1 -> 2 -> 3 -> 4, 2 -> 3 and 3 -> 4 with queued work on the device. A v1 database is built by hand with the exact SQL Room
+ * Room schema 1 -> ... -> 6 (and from 2, 3) with queued work on the device. A v1 database is built by hand with the exact SQL Room
  * generated for version 1 (exportSchema is off, so MigrationTestHelper has no JSON to read), filled, then opened by Room with MIGRATION_1_2.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -43,7 +43,7 @@ class MigrationTest {
 
     private fun open(): AppDatabase =
         Room.databaseBuilder(ctx, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
             .allowMainThreadQueries()
             .build().also { db = it }
 
@@ -101,7 +101,31 @@ class MigrationTest {
             columns("location_points"),
         )
         assertTrue(columns("tracking_meta").containsAll(listOf("scheduleDays", "consentAt", "consentSynced", "lastFixAt", "lastUploadAt")))
-        assertEquals(5, sql.version)
+        assertEquals(6, sql.version)
+    }
+
+    /** v6: visit tables exist, queued orders keep working and get a null visit link; visits/photos round-trip. */
+    @Test fun v6AddsVisitsAndKeepsQueuedOrders() = runBlocking {
+        createV1()
+        val d = open()
+        val sql = d.openHelper.writableDatabase
+        fun columns(table: String): Set<String> = sql.query("PRAGMA table_info($table)").use { c ->
+            buildSet { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name"))) }
+        }
+        assertTrue("visitClientUuid" in columns("orders"))
+        assertEquals(setOf("clientUuid", "customerClientUuid", "storeName", "startedAt", "lat", "lng", "accuracy", "syncState", "syncError", "attempts"), columns("visits"))
+        assertTrue(columns("visit_photos").containsAll(listOf("visitClientUuid", "takenAt", "filePath", "uploaded", "dropped")))
+        val queued = d.orders().pendingForPush().single()
+        assertEquals("o-1", queued.order.clientUuid); assertNull(queued.order.visitClientUuid)
+
+        d.visits().upsert(VisitEntity("v-1", "c-queued", "Queued Store", 5000, syncState = "QUEUED"))
+        assertTrue(d.visits().pendingForPush().isEmpty()) // no photo yet: never pushed
+        d.visits().insertPhoto(VisitPhotoEntity("p-1", "v-1", 5100, filePath = "/x.jpg", bytes = 10))
+        assertEquals(listOf("v-1"), d.visits().pendingForPush().map { it.clientUuid })
+        assertTrue(d.visits().uploadable(10).isEmpty()) // visit not on the server yet
+        d.visits().markSynced("v-1")
+        assertEquals(listOf("p-1"), d.visits().uploadable(10).map { it.clientUuid })
+        assertEquals(1, d.visits().waitingPhotosNow())
     }
 
     private fun createV2() {
@@ -125,7 +149,7 @@ class MigrationTest {
         createV2()
         val d = open()
         val sql = d.openHelper.writableDatabase
-        assertEquals(5, sql.version)
+        assertEquals(6, sql.version)
 
         // Queued and synced orders with their lines are untouched; breakdown columns start null.
         val queued = d.orders().pendingForPush().single()
@@ -181,7 +205,7 @@ class MigrationTest {
         createV3()
         val d = open()
         val sql = d.openHelper.writableDatabase
-        assertEquals(5, sql.version)
+        assertEquals(6, sql.version)
 
         // Nothing existing is touched (a destructive migration would have wiped these).
         val order = d.orders().pendingForPush().single()

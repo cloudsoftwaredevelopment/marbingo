@@ -55,13 +55,38 @@ class ScreenshotTest {
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    /** A real little JPEG in app storage, added through the fake repository (the camera can't run under Robolectric). */
+    private fun addPhoto(deps: FakeDeps, color: Int) {
+        val f = java.io.File(rule.activity.filesDir, "visits/shot-${System.nanoTime()}.jpg").apply { parentFile?.mkdirs() }
+        Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+            .also { b -> f.outputStream().use { b.compress(Bitmap.CompressFormat.JPEG, 85, it) } }
+        val visit = deps.visits.visits.value.last().clientUuid
+        kotlinx.coroutines.runBlocking { deps.visits.addPhoto(visit, ph.marbingo.field.data.CapturedPhoto(f, System.currentTimeMillis(), null)) }
+        rule.waitForIdle()
+        Thread.sleep(300) // thumbnails decode on Dispatchers.IO
+        rule.waitForIdle()
+    }
+
     @Test fun tabletFlow() {
         assumeTrue(dir != null)
-        rule.setContent { FieldApp(depsOverride = FakeDeps()) }
+        val deps = FakeDeps()
+        rule.setContent { FieldApp(depsOverride = deps) }
         shot("01-home")
         rule.onAllNodesWithText("New order").onFirst().performClick()
         shot("02-pick-store")
         rule.onNodeWithText("Aling Nena Sari-Sari").performClick()
+        rule.onNodeWithText("At least 1 photo is required").assertExists()
+        rule.onNodeWithText("Continue to items").assertIsNotEnabled()
+        shot("02a-photos-required")
+        rule.onNodeWithText("Take photo").performClick()
+        rule.onNodeWithText("Camera access needed").assertExists()
+        shot("02b-camera-permission")
+        rule.onNodeWithText("Back").performClick()
+        addPhoto(deps, android.graphics.Color.rgb(47, 111, 143))
+        addPhoto(deps, android.graphics.Color.rgb(143, 90, 47))
+        rule.onNodeWithText("2 photos saved").assertExists()
+        shot("02c-photos-taken")
+        rule.onNodeWithText("Continue to items").performClick()
         shot("03-items")
         rule.onAllNodesWithText("Jasmine rice").onFirst().performClick()
         rule.onAllNodesWithText("Cooking oil 1L").onFirst().performClick()
@@ -154,6 +179,26 @@ class ScreenshotTest {
         rule.onNodeWithText("Set location").performClick()
         rule.onNodeWithText("Update location here").assertExists()
         shot("22-store-detail-located")
+    }
+
+    @Test fun storeVisitUi() {
+        assumeTrue(dir != null)
+        val deps = FakeDeps()
+        rule.setContent { FieldApp(depsOverride = deps) }
+        rule.onAllNodesWithText("Stores").onFirst().performClick()
+        rule.onNodeWithText("Aling Nena Sari-Sari").performClick()
+        rule.onNodeWithText("Log visit (photos only)").assertExists()
+        shot("30-store-log-visit-button")
+        rule.onNodeWithText("Log visit (photos only)").performClick()
+        rule.onNodeWithText("Done").assertIsNotEnabled()
+        shot("31-log-visit-empty")
+        addPhoto(deps, android.graphics.Color.rgb(47, 143, 106))
+        rule.onNodeWithText("1 photo saved").assertExists()
+        shot("32-log-visit-photo")
+        rule.onNodeWithText("Done").performClick()
+        rule.onNodeWithText("Visits").assertExists()
+        rule.onNodeWithText("Waiting to send").assertExists()
+        shot("33-store-visits")
     }
 
     private fun truckDeps(status: String? = "open") = FakeDeps(

@@ -45,10 +45,30 @@ interface OrderRepository {
     fun forStore(storeClientUuid: String): Flow<List<Order>>
     fun observe(clientUuid: String): Flow<Order?>
     /** Prices each line with the cheapest pack mix (Pricing.priceQty), saves locally as QUEUED, schedules a sync, returns clientUuid. */
-    suspend fun place(storeClientUuid: String, lines: List<CartLine>, notes: String?): String
+    suspend fun place(storeClientUuid: String, lines: List<CartLine>, notes: String?, visitClientUuid: String? = null): String
     /** Cancels a pending order (online if synced; a queued order is just removed). */
     suspend fun cancel(clientUuid: String, reason: String)
 }
+
+/**
+ * Visits with photo evidence. Photos are saved on the device at once and upload in the background (works offline).
+ * A visit is pushed only once it has a photo.
+ */
+interface VisitRepository {
+    /** This store's visit from the last [VISIT_RESUME_MS], or a new one. Returns its clientUuid. */
+    suspend fun startOrResume(store: Store): String
+    fun observe(visitClientUuid: String): Flow<Visit?>
+    fun forStore(storeClientUuid: String): Flow<List<VisitSummary>>
+    /** Adds a photo; throws UserFacingException once the visit has [MAX_VISIT_PHOTOS]. Queues the visit for sync. */
+    suspend fun addPhoto(visitClientUuid: String, photo: CapturedPhoto)
+    /** Removes a photo that hasn't uploaded yet (an uploaded one is evidence and stays). */
+    suspend fun removePhoto(photoClientUuid: String)
+    /** Forgets a visit that has no photos (the agent backed out before taking any). */
+    suspend fun discardIfEmpty(visitClientUuid: String)
+}
+
+const val MAX_VISIT_PHOTOS = 6
+const val VISIT_RESUME_MS = 2L * 60 * 60 * 1000
 
 /** In-app updates (OTA): the check needs no sign-in. */
 interface UpdateRepository {

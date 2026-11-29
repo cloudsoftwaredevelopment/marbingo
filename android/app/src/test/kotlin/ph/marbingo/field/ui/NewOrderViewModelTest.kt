@@ -26,6 +26,11 @@ class NewOrderViewModelTest {
     private val rice = Sample.items[0]   // ₱62.00/kg, Sack 50 kg ₱2,900
     private val oil = Sample.items[1]    // ₱105.00, no packs
 
+    /** A "photo" from the camera: the fake repository only records it. */
+    private fun NewOrderViewModel.takePhoto() = visit.addCaptured(java.io.File.createTempFile("visit", ".jpg"))
+    /** Pick the store and take the required photo, landing on the items. */
+    private fun NewOrderViewModel.pickStoreWithPhoto() { selectStore(Sample.store); takePhoto(); continueFromVisit() }
+
     @Test fun addMergesSameItem() {
         val vm = NewOrderViewModel(FakeDeps())
         vm.addItem(rice); vm.addItem(oil); vm.addItem(rice)
@@ -58,6 +63,10 @@ class NewOrderViewModelTest {
         vm.review() // no store yet
         assertEquals(OrderStep.STORE, vm.state.value.step)
         vm.selectStore(Sample.store)
+        assertEquals(OrderStep.VISIT, vm.state.value.step)
+        vm.review() // no photo yet
+        assertEquals(OrderStep.VISIT, vm.state.value.step)
+        vm.takePhoto(); vm.continueFromVisit()
         assertEquals(OrderStep.ITEMS, vm.state.value.step)
         vm.review()
         assertEquals(OrderStep.REVIEW, vm.state.value.step)
@@ -82,12 +91,14 @@ class NewOrderViewModelTest {
     @Test fun saveRoundTripsToOrders() = runTest {
         val deps = FakeDeps()
         val vm = NewOrderViewModel(deps)
-        vm.selectStore(Sample.store)
+        vm.pickStoreWithPhoto()
         vm.addItem(rice); vm.addItem(rice)
         vm.setNotes("  leave at back door ")
         vm.save()
         val id = vm.state.value.savedUuid
         assertNotNull(id)
+        assertNotNull(deps.orders.lastVisit)
+        assertEquals(deps.visits.visits.value.single().clientUuid, deps.orders.lastVisit) // the order points at its visit
         val o = deps.orders.observe(id!!).first()!!
         assertEquals(6200L * 2, o.total)
         assertEquals("leave at back door", o.notes)
@@ -119,11 +130,63 @@ class NewOrderViewModelTest {
         assertEquals(290000L + 10500, vm.state.value.total)
     }
 
-    @Test fun startWithStoreSkipsToItems() {
+    @Test fun startWithStoreGoesToPhotosThenItems() {
         val vm = NewOrderViewModel(FakeDeps())
         vm.start(Sample.store.clientUuid)
-        assertEquals(OrderStep.ITEMS, vm.state.value.step)
+        assertEquals(OrderStep.VISIT, vm.state.value.step)
         assertEquals(Sample.store.name, vm.state.value.store?.name)
+        vm.takePhoto(); vm.continueFromVisit()
+        assertEquals(OrderStep.ITEMS, vm.state.value.step)
+    }
+
+    @Test fun photosAreRequiredBeforeItemsAndSaving() {
+        val deps = FakeDeps()
+        val vm = NewOrderViewModel(deps)
+        vm.selectStore(Sample.store)
+        assertTrue(vm.state.value.needsPhotos)
+        vm.continueFromVisit(); vm.goTo(OrderStep.ITEMS); vm.goTo(OrderStep.REVIEW)
+        assertEquals(OrderStep.VISIT, vm.state.value.step) // every route to the items is blocked
+        vm.addItem(rice); vm.save()
+        assertNull(vm.state.value.savedUuid)
+        assertTrue(deps.orders.all.value.isEmpty())
+        vm.takePhoto()
+        assertEquals(1, vm.state.value.photoCount)
+        assertFalse(vm.state.value.needsPhotos)
+        // Removing the only photo puts the requirement back.
+        val photo = deps.visits.visits.value.single().photos.single()
+        vm.visit.remove(photo.clientUuid)
+        assertTrue(vm.state.value.needsPhotos)
+    }
+
+    @Test fun aRecentVisitWithPhotosIsResumed() {
+        val deps = FakeDeps()
+        val first = NewOrderViewModel(deps)
+        first.pickStoreWithPhoto()
+        // A second order at the same store within 2 hours reuses the visit and skips the Photos step.
+        val second = NewOrderViewModel(deps)
+        second.selectStore(Sample.store)
+        assertEquals(OrderStep.ITEMS, second.state.value.step)
+        assertEquals(1, deps.visits.visits.value.size)
+        assertEquals(first.visit.uuid, second.visit.uuid)
+    }
+
+    @Test fun switchingStoreDropsTheEmptyVisit() {
+        val other = Sample.store.copy(clientUuid = "store-2", name = "Mang Berting")
+        val deps = FakeDeps(stores = FakeStores(listOf(Sample.store, other)))
+        val vm = NewOrderViewModel(deps)
+        vm.selectStore(Sample.store)
+        vm.goTo(OrderStep.STORE)
+        vm.selectStore(other)
+        assertEquals(listOf("store-2"), deps.visits.visits.value.map { it.storeClientUuid })
+    }
+
+    @Test fun cameraLimitIsReported() {
+        val deps = FakeDeps()
+        val vm = NewOrderViewModel(deps)
+        vm.selectStore(Sample.store)
+        repeat(ph.marbingo.field.data.MAX_VISIT_PHOTOS + 1) { vm.takePhoto() }
+        assertEquals(ph.marbingo.field.data.MAX_VISIT_PHOTOS, vm.state.value.photoCount)
+        assertEquals("A visit can have at most 6 photos.", vm.visit.error.value)
     }
 
     @Test fun signOutRefusalShowsDialogThenForces() = runTest {
@@ -206,6 +269,18 @@ class NewOrderViewModelTest {
         val vm = NewOrderViewModel(truckDeps(rice = 3, oil = 0), OrderMode.TRUCK_SALE)
         vm.addItem(oil)
         assertTrue(vm.state.value.cart.isEmpty())
+    }
+
+    @Test fun truckSaleToAStoreNeedsPhotosButWalkInDoesNot() {
+        val deps = truckDeps()
+        val vm = NewOrderViewModel(deps, OrderMode.TRUCK_SALE)
+        vm.goTo(OrderStep.STORE)
+        vm.selectStore(Sample.store)
+        assertEquals(OrderStep.VISIT, vm.state.value.step)
+        vm.walkIn()
+        assertEquals(OrderStep.ITEMS, vm.state.value.step)
+        assertFalse(vm.state.value.needsPhotos)
+        assertTrue(deps.visits.visits.value.isEmpty()) // the empty visit was dropped
     }
 
     @Test fun truckSaleReviewsWithoutStoreAndSavesAsWalkIn() {

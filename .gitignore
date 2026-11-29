@@ -2,6 +2,7 @@ node_modules/
 .env
 server/uploads/*
 !server/uploads/.gitkeep
+server/uploads-private/
 client/dist/
 
 downloads/*.apk

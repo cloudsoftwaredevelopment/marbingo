@@ -16,7 +16,7 @@ class SyncRepositoryImpl(private val db: AppDatabase, private val trigger: SyncT
     ) { meta, orders, stores, running, truckSales ->
         // Truck sales wait to sync just like orders, so they share the "waiting" count.
         SyncStatus(meta?.lastSyncedAt, orders + truckSales, stores, running, meta?.lastError)
-    }
+    }.combine(db.visits().waitingPhotos()) { s, photos -> s.copy(waitingPhotos = photos) }
 
     override fun syncNow() = trigger.syncNow()
 }

@@ -75,6 +75,7 @@ const shapeOrder = (o) => ({
   deliveredBy: userRef(o.deliveredBy),
   cancelledReason: o.cancelledReason,
   notes: o.notes,
+  visitClientUuid: o.visitClientUuid || null,
   total: o.total,
   saleId: o.saleId,
   lines: o.lines.map((l) => ({

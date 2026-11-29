@@ -69,6 +69,7 @@ async function processOrder(o, user, customerIds) {
         clientUuid, customerId, agentId: user.id,
         orderedAt: parseDate(o.orderedAt, new Date()),
         notes: text(o.notes),
+        visitClientUuid: typeof o.visitClientUuid === 'string' && o.visitClientUuid.trim() ? o.visitClientUuid.trim().slice(0, 64) : null,
         // Cancelled on the device before it ever synced: record it so it can never be delivered.
         ...(cancelReason ? { status: 'cancelled', cancelledReason: cancelReason } : {}),
         total: lines.reduce((n, l) => n + l.lineTotal, 0),

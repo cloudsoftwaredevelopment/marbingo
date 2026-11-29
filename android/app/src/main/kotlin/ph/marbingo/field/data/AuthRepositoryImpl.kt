@@ -20,6 +20,8 @@ interface AuthHooks {
     suspend fun afterSignIn()
     suspend fun beforeSignOut()
     suspend fun afterSignOut()
+    /** The local DB was wiped (sign-out, or another account signing in): drop files that belonged to it. */
+    suspend fun onDataCleared() {}
 
     object None : AuthHooks {
         override suspend fun afterSignIn() {}
@@ -63,11 +65,12 @@ class AuthRepositoryImpl(
         // Another account's data is on this device: keep its unsent work safe, otherwise start clean.
         val owner = tokens.dataOwnerId
         if (owner != null && owner != resp.user.id) {
-            val waiting = withContext(Dispatchers.IO) { db.orders().waitingCountNow() + db.truck().waitingCountNow() + db.customers().dirtyCountNow() }
+            val waiting = withContext(Dispatchers.IO) { db.orders().waitingCountNow() + db.truck().waitingCountNow() + db.customers().dirtyCountNow() + db.visits().waitingCountNow() + db.visits().waitingPhotosNow() }
             if (waiting > 0) {
                 throw UserFacingException("Another account has orders on this device that haven't synced yet. Sign in with that account first.")
             }
             withContext(Dispatchers.IO) { db.clearAllTables() }
+            try { hooks.onDataCleared() } catch (_: Exception) {}
         }
 
         tokens.accessToken = resp.accessToken
@@ -91,12 +94,13 @@ class AuthRepositoryImpl(
 
     override suspend fun signOut(force: Boolean): Boolean {
         if (!force) {
-            val waiting = withContext(Dispatchers.IO) { db.orders().waitingCountNow() + db.truck().waitingCountNow() + db.customers().dirtyCountNow() }
+            val waiting = withContext(Dispatchers.IO) { db.orders().waitingCountNow() + db.truck().waitingCountNow() + db.customers().dirtyCountNow() + db.visits().waitingCountNow() + db.visits().waitingPhotosNow() }
             if (waiting > 0) return false
         }
         trigger.cancelAll()
         try { hooks.beforeSignOut() } catch (_: Exception) {}
         withContext(Dispatchers.IO) { db.clearAllTables() }
+            try { hooks.onDataCleared() } catch (_: Exception) {}
         tokens.dataOwnerId = null
         tokens.clear()
         try { hooks.afterSignOut() } catch (_: Exception) {}

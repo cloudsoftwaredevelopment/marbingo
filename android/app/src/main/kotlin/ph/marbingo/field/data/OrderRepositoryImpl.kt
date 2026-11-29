@@ -30,7 +30,7 @@ class OrderRepositoryImpl(
         db.orders().forStore(storeClientUuid).map { l -> l.map { it.toModel() } }
     override fun observe(clientUuid: String): Flow<Order?> = db.orders().observe(clientUuid).map { it?.toModel() }
 
-    override suspend fun place(storeClientUuid: String, lines: List<CartLine>, notes: String?): String {
+    override suspend fun place(storeClientUuid: String, lines: List<CartLine>, notes: String?, visitClientUuid: String?): String {
         if (lines.isEmpty()) throw UserFacingException("Add at least one item.")
         if (lines.any { it.qty < 1 }) throw UserFacingException("Quantities must be at least 1.")
         val store = db.customers().get(storeClientUuid) ?: throw UserFacingException("Choose a store first.")
@@ -53,6 +53,7 @@ class OrderRepositoryImpl(
             orderedAt = t, total = rows.sumOf { it.lineTotal }, notes = notes?.trim()?.ifEmpty { null },
             deliveredAt = null, cancelledReason = null,
             agentName = user?.let { "${it.firstName} ${it.lastName}".trim() }, updatedAt = t,
+            visitClientUuid = visitClientUuid,
         )
         db.withTransaction { db.orders().replace(order, rows) }
         trigger.syncNow()

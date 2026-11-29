@@ -2,8 +2,14 @@ package ph.marbingo.core.net
 
 import ph.marbingo.core.model.*
 import retrofit2.Response
+import okhttp3.MultipartBody
+import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Headers
+import retrofit2.http.Multipart
+import retrofit2.http.Part
+import retrofit2.http.PartMap
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
@@ -31,4 +37,15 @@ interface MarbingoApi {
     @POST("api/tracking/consent") suspend fun giveTrackingConsent(): ConsentResponse
 
     @POST("api/orders/{id}/cancel") suspend fun cancelOrder(@Path("id") id: Int, @Body body: CancelRequest): OrderResponse
+
+    @POST("api/visits/batch") suspend fun pushVisits(@Body body: VisitBatchRequest): VisitBatchResponse
+    /** One photo per request; [meta] carries clientUuid, takenAt, lat, lng, accuracy. Longer timeouts (see [ApiClient.UPLOAD_HEADER]). */
+    @Multipart
+    @Headers("${ApiClient.UPLOAD_HEADER}: 1")
+    @POST("api/visits/{uuid}/photos")
+    suspend fun uploadVisitPhoto(
+        @Path("uuid") visitClientUuid: String,
+        @Part photo: MultipartBody.Part,
+        @PartMap meta: Map<String, @JvmSuppressWildcards RequestBody>,
+    ): VisitPhotoResponse
 }

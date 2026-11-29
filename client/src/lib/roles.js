@@ -9,6 +9,7 @@ export const CAN = {
   trucks: ['MANAGER', 'INVENTORY'],
   truckApprove: ['MANAGER'],
   map: ['MANAGER'],
+  visits: ['MANAGER', 'INVENTORY', 'CASHIER'],
   admin: ['MANAGER']
 };
 export const can = (user, cap) => !!user && CAN[cap].includes(user.role);

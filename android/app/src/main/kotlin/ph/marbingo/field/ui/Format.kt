@@ -77,6 +77,7 @@ fun syncSummary(s: SyncStatus, now: Long = System.currentTimeMillis()): SyncSumm
     val waiting = buildList {
         if (s.waitingOrders > 0) add("${Fmt.plural(s.waitingOrders, "order")} waiting to sync")
         if (s.waitingStores > 0) add("${Fmt.plural(s.waitingStores, "store")} waiting to sync")
+        if (s.waitingPhotos > 0) add("${Fmt.plural(s.waitingPhotos, "visit photo")} waiting to upload")
     }.joinToString(" · ").ifEmpty { null }
     val title = when {
         s.running -> "Syncing…"

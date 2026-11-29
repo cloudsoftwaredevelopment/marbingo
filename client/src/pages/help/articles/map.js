@@ -229,5 +229,25 @@ export default [
         { q: 'Can other roles see the map?', a: 'No, only managers.' }
       ] }
     ]
+  },
+  {
+    id: 'visits-review',
+    title: 'Review store visit photos',
+    app: 'web',
+    category: 'Ecosystem Map',
+    roles: ['MANAGER', 'INVENTORY', 'CASHIER'],
+    summary: 'See the photos agents take at each store visit, filter by date, agent, store or order, and open them full size.',
+    keywords: ['visits', 'photos', 'evidence', 'proof', 'store visit', 'pictures', 'agent', 'litrato'],
+    blocks: [
+      { type: 'p', text: 'Agents must take at least one photo of the store and its products at every visit. Open **Visits** in the sidebar to see them, newest first.' },
+      { type: 'list', items: [
+        'Filter with **From** and **To** (the last 7 days by default), **Agent**, **Store** and **Order** (with or without an order).',
+        'Each card shows the store, the agent, the time of the visit and the order taken during it, if any.',
+        'Click a photo to open it large. Use the arrow keys to move between photos and Esc to close. **GPS** opens the spot on a map.',
+        '"2 of 3 photos uploaded" means the tablet has not sent all of them yet (usually no signal). They appear once it syncs.',
+      ] },
+      { type: 'p', text: 'A store page (Stores) also lists its latest visits, and on the Ecosystem Map a stop at a store has a **Visit photos** link.' },
+      { type: 'note', text: 'Photos are kept for 1 year, then deleted automatically ("Photo removed"). The visit itself stays in the list.' },
+    ]
   }
 ];

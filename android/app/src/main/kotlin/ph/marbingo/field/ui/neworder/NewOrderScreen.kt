@@ -32,6 +32,8 @@ import ph.marbingo.field.ui.stores.StoreRow
 import ph.marbingo.field.ui.theme.Mb
 import ph.marbingo.field.ui.theme.MbShapes
 import ph.marbingo.field.ui.theme.MbType
+import ph.marbingo.field.ui.visit.VisitCamera
+import ph.marbingo.field.ui.visit.VisitPhotosPanel
 
 @Composable
 fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStackEntry, storeUuid: String?) {
@@ -44,6 +46,9 @@ fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStac
     val saving by vm.creator.saving.collectAsState()
     val storeError by vm.creator.error.collectAsState()
     var confirmLeave by remember { mutableStateOf(false) }
+    var camera by rememberSaveable { mutableStateOf(false) }
+    val visit by vm.visit.visit.collectAsState()
+    val visitError by vm.visit.error.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val wide = isWide()
 
@@ -68,10 +73,22 @@ fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStac
     fun leave() { if (s.dirty) confirmLeave = true else nav.popBackStack() }
     fun back() = when (s.step) {
         OrderStep.REVIEW -> vm.goTo(OrderStep.ITEMS)
-        OrderStep.ITEMS -> if (s.isTruck) leave() else vm.goTo(OrderStep.STORE)
-        OrderStep.STORE -> if (s.isTruck) vm.goTo(OrderStep.ITEMS) else leave()
+        OrderStep.ITEMS -> if (s.store != null) vm.goTo(OrderStep.VISIT) else if (s.isTruck) leave() else vm.goTo(OrderStep.STORE)
+        OrderStep.VISIT -> vm.goTo(OrderStep.STORE)
+        OrderStep.STORE -> if (!s.isTruck) leave() else if (s.store != null) vm.goTo(OrderStep.ITEMS) else vm.walkIn()
     }
     BackHandler(enabled = !s.saving) { back() }
+
+    if (camera) {
+        BackHandler { camera = false }
+        VisitCamera(
+            taken = s.photoCount,
+            onCaptured = vm.visit::addCaptured,
+            onFailed = { vm.visit.failed(it); camera = false },
+            onClose = { camera = false },
+        )
+        return
+    }
 
     DetailScaffold(
         title = if (s.isTruck) "Sell from truck" else "New order",
@@ -82,6 +99,7 @@ fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStac
             when (s.step) {
                 OrderStep.ITEMS -> OrderFooter(s, if (s.isTruck) "Review sale" else "Review order", enabled = s.cart.isNotEmpty(), onClick = vm::review)
                 OrderStep.REVIEW -> OrderFooter(s, if (s.isTruck) "Complete sale" else "Save order", enabled = !s.saving, loading = s.saving, onClick = vm::save)
+                OrderStep.VISIT -> VisitFooter(s.photoCount, onClick = vm::continueFromVisit)
                 OrderStep.STORE -> {}
             }
         },
@@ -90,6 +108,7 @@ fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStac
             StepBar(s.step, s.store, s.isTruck, onStore = { vm.goTo(OrderStep.STORE) })
             when (s.step) {
                 OrderStep.STORE -> StoreStep(storeQuery, stores, vm::setStoreQuery, vm::selectStore, vm::openAddStore, onWalkIn = if (s.isTruck) vm::walkIn else null)
+                OrderStep.VISIT -> VisitPhotosPanel(visit, visitError ?: s.error, onTake = { camera = true }, onRemove = vm.visit::remove, modifier = Modifier.weight(1f))
                 OrderStep.ITEMS -> ItemsStep(
                     s, itemQuery, items, wide,
                     onQuery = vm::setItemQuery,
@@ -125,7 +144,7 @@ fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStac
 
 @Composable
 private fun StepBar(step: OrderStep, store: Store?, truck: Boolean, onStore: () -> Unit) {
-    val labels = listOf(if (truck) "1  Customer" else "1  Store", "2  Items", "3  Review")
+    val labels = listOf(if (truck) "1  Customer" else "1  Store", "2  Photos", "3  Items", "4  Review")
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         labels.forEachIndexed { i, l ->
             val active = i == step.ordinal
@@ -361,6 +380,23 @@ fun QtyStepper(qty: Int, name: String, onQty: (Int) -> Unit, onDec: () -> Unit, 
         )
         IconButton(onClick = onInc, modifier = Modifier.size(48.dp).border(1.dp, Mb.InputBorder, MbShapes.Control)) {
             Icon(Icons.Filled.Add, contentDescription = "Increase quantity of $name")
+        }
+    }
+}
+
+@Composable
+private fun VisitFooter(photos: Int, onClick: () -> Unit) {
+    Surface(color = Mb.Surface, border = BorderStroke(1.dp, Mb.Line), modifier = Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                if (photos == 0) "At least 1 photo is required" else Fmt.plural(photos, "photo") + " saved",
+                Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = if (photos == 0) Mb.Warn else Mb.Muted,
+            )
+            PrimaryButton("Continue to items", onClick, enabled = photos > 0)
         }
     }
 }

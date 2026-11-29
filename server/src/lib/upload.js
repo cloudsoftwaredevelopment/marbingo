@@ -24,4 +24,15 @@ async function saveImage(buffer, subdir, name, resize) {
   return `/uploads/${subdir}/${name}`;
 }
 
-module.exports = { imageUpload, saveImage, TYPE_MSG };
+// Visit photos from the tablet: JPEG only (the app compresses to ~1600 px before queuing).
+const PHOTO_MSG = 'Send the photo as a JPG image.';
+const visitPhotoUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 10 },
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype === 'image/jpeg') return cb(null, true);
+    cb(Object.assign(new Error(PHOTO_MSG), { status: 400, expose: true, fields: { photo: PHOTO_MSG } }));
+  }
+});
+
+module.exports = { imageUpload, visitPhotoUpload, saveImage, TYPE_MSG };

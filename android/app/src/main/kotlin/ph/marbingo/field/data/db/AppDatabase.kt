@@ -10,15 +10,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 /**
  * The DB holds queued orders, so destructive migration is never allowed: every schema change
  * ships a real Migration (see [MIGRATION_1_2], [MIGRATION_2_3]). Version 2 adds store locations and the GPS outbox;
- * version 3 adds pack pricing; version 4 adds the truck tables; version 5 adds the device-log outbox.
+ * version 3 adds pack pricing; version 4 adds the truck tables; version 5 adds the device-log outbox;
+ * version 6 adds visits with photo evidence.
  */
 @Database(
     entities = [ItemEntity::class, CustomerEntity::class, OrderEntity::class, OrderLineEntity::class, SyncMetaEntity::class,
         LocationPointEntity::class, TrackingMetaEntity::class, ItemPackEntity::class,
         TruckMetaEntity::class, TruckStockEntity::class, TruckSaleEntity::class, TruckSaleLineEntity::class,
-        DeviceEventEntity::class,
+        DeviceEventEntity::class, VisitEntity::class, VisitPhotoEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -30,11 +31,12 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun trackingMeta(): TrackingMetaDao
     abstract fun truck(): TruckDao
     abstract fun deviceEvents(): DeviceEventDao
+    abstract fun visits(): VisitDao
 
     companion object {
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "marbingo_field.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .build()
     }
 }
@@ -125,5 +127,26 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
         )
         db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_device_events_type_at` ON `device_events` (`type`, `at`)")
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_device_events_uploaded` ON `device_events` (`uploaded`)")
+    }
+}
+
+/** v5 -> v6 (visit photos): the visits + visit_photos tables and the order's visit link. Pure additions. */
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `visits` (`clientUuid` TEXT NOT NULL, `customerClientUuid` TEXT NOT NULL, `storeName` TEXT NOT NULL, " +
+                "`startedAt` INTEGER NOT NULL, `lat` REAL, `lng` REAL, `accuracy` REAL, `syncState` TEXT NOT NULL, `syncError` TEXT, " +
+                "`attempts` INTEGER NOT NULL, PRIMARY KEY(`clientUuid`))"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_visits_customerClientUuid` ON `visits` (`customerClientUuid`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_visits_syncState` ON `visits` (`syncState`)")
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `visit_photos` (`clientUuid` TEXT NOT NULL, `visitClientUuid` TEXT NOT NULL, `takenAt` INTEGER NOT NULL, " +
+                "`lat` REAL, `lng` REAL, `accuracy` REAL, `filePath` TEXT NOT NULL, `bytes` INTEGER NOT NULL, `uploaded` INTEGER NOT NULL, " +
+                "`dropped` INTEGER NOT NULL, `attempts` INTEGER NOT NULL, `lastError` TEXT, PRIMARY KEY(`clientUuid`))"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_visit_photos_visitClientUuid` ON `visit_photos` (`visitClientUuid`)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_visit_photos_uploaded` ON `visit_photos` (`uploaded`)")
+        db.execSQL("ALTER TABLE `orders` ADD COLUMN `visitClientUuid` TEXT")
     }
 }
