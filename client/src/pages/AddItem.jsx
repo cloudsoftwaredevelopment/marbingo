@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import api, { apiError } from '../lib/api';
 import { unitPlural } from '../lib/format';
 import { useUnits } from '../lib/units';
+import BarcodeLabelDialog from '../components/BarcodeLabelDialog';
 import '../styles/forms.css';
 
 const BLANK = { name: '', desc: '', cat: '', sku: '', unit: 'pc', qty: '', reorder: '', cost: '', price: '' };
@@ -30,6 +31,9 @@ export default function AddItem() {
   const [saved, setSaved] = useState('');
   const [srvErr, setSrvErr] = useState({ message: '', fields: {} });
   const [over, setOver] = useState(false);
+  const [genBusy, setGenBusy] = useState(false);
+  const [labelOpen, setLabelOpen] = useState(false);
+  const [savedSku, setSavedSku] = useState(''); // SKU as stored on the server, to flag unsaved codes on labels
   const nameRef = useRef(null);
   const qtyRef = useRef(null);
   const fileRef = useRef(null);
@@ -49,6 +53,7 @@ export default function AddItem() {
     });
     setPacks((it.packs || []).map((p) => ({ key: ++rowSeq, packTypeId: String(p.packTypeId), size: String(p.size), price: pesoStr(p.price), name: p.name })));
     setExistingUrl(it.imageUrl || '');
+    setSavedSku(it.sku || '');
   };
   useEffect(() => {
     if (!editing) return undefined;
@@ -129,6 +134,7 @@ export default function AddItem() {
       setWarnings(data?.warnings || []);
       setSaved(editing ? 'Changes saved.' : `“${f.name.trim()}” was added to inventory with ${f.qty} ${unitPlural(f.unit)} in stock.`);
       setTried(false);
+      setSavedSku(again ? '' : f.sku.trim());
       if (editing && data?.item) { fill(data.item); clearPhoto(); }
       if (again) {
         setF(BLANK);
@@ -164,6 +170,21 @@ export default function AddItem() {
   const typeName = (r) => types.find((t) => String(t.id) === r.packTypeId)?.name || r.name || '';
   const previewPacks = packs.filter((r) => r.packTypeId !== '' && Number(r.size) >= 2 && Number(r.price) > 0);
   const catName = cats.find((c) => String(c.id) === String(f.cat))?.name;
+
+  async function generateBarcode() {
+    setGenBusy(true);
+    setSrvErr((p) => ({ ...p, fields: { ...p.fields, sku: undefined } }));
+    try {
+      const { data } = await api.get('/items/next-barcode');
+      setF((p) => ({ ...p, sku: data.sku }));
+    } catch (e) {
+      const msg = apiError(e).message;
+      setSrvErr((p) => ({ ...p, fields: { ...p.fields, sku: msg } }));
+    } finally {
+      setGenBusy(false);
+    }
+  }
+  const skuNow = f.sku.trim();
 
   const onSkuKey = (e) => {
     if (e.key === 'Enter') { e.preventDefault(); qtyRef.current?.focus(); }
@@ -217,10 +238,15 @@ export default function AddItem() {
                   {cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </div>
-              <div className="field">
+              <div className="field sku-field">
                 <label htmlFor="sku">SKU / barcode</label>
-                <input id="sku" type="text" className={'input mono' + (fe.sku ? ' invalid' : '')} value={f.sku} onChange={set('sku')} onKeyDown={onSkuKey} placeholder="Scan or type" autoComplete="off" aria-invalid={!!fe.sku} />
-                {fe.sku && <span className="err">{fe.sku}</span>}
+                <div className="sku-row">
+                  <input id="sku" type="text" className={'input mono' + (fe.sku ? ' invalid' : '')} value={f.sku} onChange={set('sku')} onKeyDown={onSkuKey} placeholder="Scan or type" autoComplete="off" aria-invalid={!!fe.sku} aria-describedby="sku-hint" />
+                  {skuNow
+                    ? <button type="button" className="btn btn-secondary" onClick={() => setLabelOpen(true)}>Print label</button>
+                    : <button type="button" className="btn btn-secondary" onClick={generateBarcode} disabled={genBusy}>{genBusy ? 'Generating…' : 'Generate barcode'}</button>}
+                </div>
+                {fe.sku ? <span className="err">{fe.sku}</span> : <span id="sku-hint" className="hint">{skuNow ? 'Print a sticker with this barcode.' : 'No barcode on the product? Generate one, then print a label.'}</span>}
               </div>
             </div>
           </fieldset>
@@ -366,6 +392,9 @@ export default function AddItem() {
           </div>
         </aside>
       </div>
+      )}
+      {labelOpen && skuNow && (
+        <BarcodeLabelDialog sku={skuNow} name={f.name.trim()} price={f.price !== '' && !Number.isNaN(Number(f.price)) ? Math.round(Number(f.price) * 100) : null} unsaved={skuNow !== savedSku} onClose={() => setLabelOpen(false)} />
       )}
     </div>
   );

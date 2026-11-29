@@ -4,6 +4,7 @@ const { authenticate, requireRole } = require('../middleware/auth');
 const { fail, wrap, toCentavos, idParam } = require('../lib/http');
 const { imageUpload, saveImage } = require('../lib/upload');
 const { packInclude, shapeItem, validatePacks } = require('../lib/packs');
+const { nextInternalEan } = require('../lib/barcode');
 
 router.param('id', idParam('Item not found.'));
 
@@ -106,6 +107,16 @@ router.get('/', authenticate, wrap(async (req, res) => {
     by: ['itemId'], where: { itemId: { in: items.map((i) => i.id) } }, _sum: { qty: true },
   })).map((g) => [g.itemId, g._sum.qty || 0]));
   res.json(items.map((i) => ({ ...shapeItem(i), onTruck: onTruck.get(i.id) || 0 })));
+}));
+
+// Next free in-store EAN-13 (see lib/barcode.js) for an item without a barcode. Not reserved: if two people
+// save the same code at once, the second save gets the usual duplicate-SKU 409 and can generate again.
+router.get('/next-barcode', authenticate, requireRole('MANAGER', 'INVENTORY'), wrap(async (req, res) => {
+  // Fixed length, so the text order is the numeric order.
+  const rows = await prisma.$queryRaw`SELECT sku FROM items WHERE sku ~ '^200[0-9]{10}$' ORDER BY sku DESC LIMIT 1`;
+  let sku = nextInternalEan(rows[0]?.sku || null);
+  while (await prisma.item.findUnique({ where: { sku }, select: { id: true } })) sku = nextInternalEan(sku);
+  res.json({ sku });
 }));
 
 router.get('/by-sku/:sku', authenticate, wrap(async (req, res) => {
