@@ -17,6 +17,8 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 object ApiClient {
+    /** Request header marking a large upload: [UploadTimeoutInterceptor] strips it and allows slow networks more time. */
+    const val UPLOAD_HEADER = "X-Mb-Upload"
 
     val moshi: Moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
 
@@ -28,6 +30,7 @@ object ApiClient {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .addInterceptor(UploadTimeoutInterceptor())
             .addInterceptor(AuthInterceptor(store))
             .authenticator(RefreshAuthenticator(baseUrl, store))
             .build()
@@ -38,6 +41,16 @@ object ApiClient {
             .client(client)
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
+}
+
+/** Photo uploads on a weak mobile signal can take far longer than a JSON call. */
+class UploadTimeoutInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val req = chain.request()
+        if (req.header(ApiClient.UPLOAD_HEADER) == null) return chain.proceed(req)
+        return chain.withWriteTimeout(120, TimeUnit.SECONDS).withReadTimeout(60, TimeUnit.SECONDS)
+            .proceed(req.newBuilder().removeHeader(ApiClient.UPLOAD_HEADER).build())
+    }
 }
 
 class AuthInterceptor(private val store: TokenStore) : Interceptor {

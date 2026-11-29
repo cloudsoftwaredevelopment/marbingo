@@ -79,6 +79,7 @@ internal fun OrderDto.toEntities(existing: OrderEntity?, now: Long): Pair<OrderE
         cancelledReason = cancelledReason,
         agentName = agentName,
         updatedAt = Iso.parse(updatedAt) ?: now,
+        visitClientUuid = visitClientUuid ?: existing?.visitClientUuid,
     )
     val rows = lines.map { OrderLineEntity(orderClientUuid = clientUuid, itemId = it.itemId, name = it.name, unit = it.unit,
         qty = it.qty, unitPrice = it.unitPrice, lineTotal = it.lineTotal, deliveredQty = it.deliveredQty,

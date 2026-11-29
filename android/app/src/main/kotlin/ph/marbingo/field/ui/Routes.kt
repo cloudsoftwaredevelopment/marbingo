@@ -13,6 +13,7 @@ object Routes {
 
     const val NEW_ORDER = "neworder?store={store}"
     const val STORE = "store/{uuid}"
+    const val VISIT = "visit/{store}"
     const val ORDER = "order/{uuid}"
     const val RECEIPT = "receipt/{uuid}"
 
@@ -25,6 +26,7 @@ object Routes {
     fun newOrder(storeUuid: String? = null) = if (storeUuid == null) "neworder" else "neworder?store=${Uri.encode(storeUuid)}"
     fun trackingSetup(forced: Boolean = false) = "tracking-setup?forced=$forced"
     fun store(uuid: String) = "store/${Uri.encode(uuid)}"
+    fun visit(storeUuid: String) = "visit/${Uri.encode(storeUuid)}"
     fun order(uuid: String) = "order/${Uri.encode(uuid)}"
     fun receipt(uuid: String) = "receipt/${Uri.encode(uuid)}"
     fun saleReceipt(uuid: String) = "salereceipt/${Uri.encode(uuid)}"

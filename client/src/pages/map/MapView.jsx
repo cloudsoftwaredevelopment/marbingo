@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
+import { Link } from 'react-router-dom';
 import api from '../../lib/api';
 import { agentIcon, dotIcon, letterIcon, stopIcon, storeIcon } from './icons';
 import { RING, agentName, fmtDay, fmtDur, fmtTime, relTime, storeInitials } from './util';
@@ -110,6 +111,7 @@ function StopMarker({ s, n, ringColor, registry }) {
           <span>{agentName(s.agent)}</span>
           <span>{fmtTime(s.startedAt)} – {fmtTime(s.endedAt)}</span>
           <span>{fmtDur(s.durationS)}</span>
+          {s.customer && s.agent && <Link to={`/visits?agentId=${s.agent.id}&customerId=${s.customer.id}&from=${s.day}&to=${s.day}`}>Visit photos</Link>}
         </div>
       </Popup>
     </Marker>

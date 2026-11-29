@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -135,6 +136,8 @@ class StoreDetailViewModel(private val deps: UiDeps, val uuid: String) : ViewMod
     val orders: StateFlow<List<Order>> = deps.orders.forStore(uuid)
         .map { it.sortedByDescending { o -> o.orderedAt } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val visits: StateFlow<List<VisitSummary>> = deps.visits.forStore(uuid)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     /** Total bought across non-cancelled orders. */
     val totalBought: StateFlow<Long> = orders.map { l -> l.filter { it.status != OrderStatus.CANCELLED }.sumOf { it.total } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
@@ -144,6 +147,7 @@ class StoreDetailViewModel(private val deps: UiDeps, val uuid: String) : ViewMod
 fun StoreDetailScreen(vm: StoreDetailViewModel, nav: NavController) {
     val store by vm.store.collectAsState()
     val orders by vm.orders.collectAsState()
+    val visits by vm.visits.collectAsState()
     val total by vm.totalBought.collectAsState()
     val locating by vm.locating.collectAsState()
     val pendingFix by vm.pendingFix.collectAsState()
@@ -192,6 +196,28 @@ fun StoreDetailScreen(vm: StoreDetailViewModel, nav: NavController) {
                         modifier = Modifier.fillMaxWidth(),
                         icon = { Icon(Icons.Filled.Add, contentDescription = null) },
                     )
+                }
+                item {
+                    SecondaryButton(
+                        "Log visit (photos only)",
+                        onClick = { nav.navigate(Routes.visit(s.clientUuid)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        icon = { Icon(Icons.Filled.PhotoCamera, contentDescription = null) },
+                    )
+                }
+            }
+            if (visits.isNotEmpty()) {
+                item { ScreenTitle("Visits", Modifier.padding(top = 8.dp)) }
+                items(visits.take(5), key = { "v-" + it.clientUuid }) { v ->
+                    MbCard(Modifier.fillMaxWidth()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(Fmt.dateTime(v.startedAt), style = MaterialTheme.typography.bodyLarge)
+                                Text(Fmt.plural(v.photoCount, "photo"), style = MaterialTheme.typography.bodySmall, color = Mb.Muted)
+                            }
+                            if (v.synced) Chip("Sent", Tone.Good) else Chip("Waiting to send", Tone.Warn)
+                        }
+                    }
                 }
             }
             item {

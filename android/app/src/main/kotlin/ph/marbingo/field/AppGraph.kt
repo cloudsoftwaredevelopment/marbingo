@@ -12,6 +12,8 @@ import ph.marbingo.field.sync.SyncEngine
 import ph.marbingo.field.sync.SyncScheduler
 import ph.marbingo.field.sync.SyncTrigger
 import ph.marbingo.field.tracking.*
+import ph.marbingo.field.visit.PhotoFiles
+import ph.marbingo.field.visit.PhotoUploader
 import ph.marbingo.field.update.AndroidUpdatePlatform
 import ph.marbingo.field.update.UpdateRepositoryImpl
 import okhttp3.OkHttpClient
@@ -47,6 +49,7 @@ class AppGraph(context: Context) {
         override suspend fun afterSignIn() { monitor.reset(); tracking.ensureScheduled() }
         override suspend fun beforeSignOut() { uploader.uploadPending() } // best effort: the outbox is wiped next
         override suspend fun afterSignOut() { monitor.reset(); tracking.ensureScheduled() } // no session: stops the service, cancels the alarm
+        override suspend fun onDataCleared() { PhotoFiles.clear(appContext.filesDir) }
     }
 
     val auth: AuthRepository by lazy { AuthRepositoryImpl(api, tokenStore, db, syncEngine, scheduler, authHooks) }
@@ -54,6 +57,8 @@ class AppGraph(context: Context) {
     val stores: StoreRepository by lazy { StoreRepositoryImpl(db.customers(), scheduler) }
     val orders: OrderRepository by lazy { OrderRepositoryImpl(db, api, tokenStore, scheduler) }
     val truck: TruckRepository by lazy { TruckRepositoryImpl(db, tokenStore, scheduler) }
+    val visits: VisitRepository by lazy { VisitRepositoryImpl(db.visits(), scheduler) }
+    internal val photoUploader: PhotoUploader by lazy { PhotoUploader(api, db) }
     internal val updateImpl: UpdateRepositoryImpl by lazy {
         UpdateRepositoryImpl(
             api, OkHttpClient(), BuildConfig.API_BASE_URL, File(appContext.cacheDir, "updates"),

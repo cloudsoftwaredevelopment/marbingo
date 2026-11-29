@@ -20,6 +20,7 @@ interface UiDeps {
     val tracking: TrackingRepository
     val locator: DeviceLocator
     val update: UpdateRepository
+    val visits: VisitRepository
 }
 
 class GraphDeps(context: Context) : UiDeps {
@@ -35,6 +36,7 @@ class GraphDeps(context: Context) : UiDeps {
     override val tracking get() = graph.tracking
     override val locator get() = graph.locator
     override val update get() = graph.update
+    override val visits get() = graph.visits
 }
 
 val LocalDeps = staticCompositionLocalOf<UiDeps> { error("UiDeps not provided") }

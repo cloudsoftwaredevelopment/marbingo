@@ -10,8 +10,10 @@ import ph.marbingo.field.data.*
 import ph.marbingo.field.ui.UiDeps
 import ph.marbingo.field.ui.stores.StoreCreator
 import ph.marbingo.field.ui.stores.StoreDraft
+import ph.marbingo.field.ui.visit.VisitSession
 
-enum class OrderStep { STORE, ITEMS, REVIEW }
+/** VISIT = store photos, required before items whenever a store is picked (company policy; docs/visits-api.md). */
+enum class OrderStep { STORE, VISIT, ITEMS, REVIEW }
 
 /** ORDER books a delivery for a store; TRUCK_SALE sells stock on the agent's truck (store optional, quantities capped). */
 enum class OrderMode { ORDER, TRUCK_SALE }
@@ -31,7 +33,11 @@ data class NewOrderState(
     val saving: Boolean = false,
     val error: String? = null,
     val savedUuid: String? = null,
+    /** Photos of the current store visit. */
+    val photoCount: Int = 0,
 ) {
+    /** A store was picked but its visit has no photo yet: the order can't go on. */
+    val needsPhotos: Boolean get() = store != null && photoCount == 0
     val total: Long get() = cart.sumOf { it.total }
     /** Units across all lines. */
     val count: Int get() = cart.sumOf { it.qty }
@@ -67,8 +73,10 @@ class NewOrderViewModel(private val deps: UiDeps, private val mode: OrderMode = 
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
     private var started = false
+    val visit = VisitSession(deps, viewModelScope)
 
     init {
+        viewModelScope.launch { visit.visit.collect { v -> _state.update { it.copy(photoCount = v?.photos?.size ?: 0) } } }
         if (mode == OrderMode.TRUCK_SALE) {
             viewModelScope.launch {
                 deps.truck.observeAvailable().collect { avail ->
@@ -99,11 +107,30 @@ class NewOrderViewModel(private val deps: UiDeps, private val mode: OrderMode = 
     // --- steps ---
     fun setStoreQuery(q: String) { _storeQuery.value = q }
     fun setItemQuery(q: String) { _itemQuery.value = q }
-    fun selectStore(s: Store) = _state.update { it.copy(store = s, step = OrderStep.ITEMS) }
-    fun goTo(step: OrderStep) = _state.update { it.copy(step = step, error = null) }
+    /** Picking a store starts (or resumes, within 2 h) its visit: straight to items if it already has photos, else to the Photos step. */
+    fun selectStore(s: Store) {
+        if (_state.value.store?.clientUuid != s.clientUuid) visit.leave()
+        _state.update { it.copy(store = s, step = OrderStep.VISIT, photoCount = 0) }
+        viewModelScope.launch {
+            val n = try { visit.start(s) } catch (e: CancellationException) { throw e } catch (e: Exception) { 0 }
+            _state.update { st -> if (st.store?.clientUuid == s.clientUuid && st.step == OrderStep.VISIT && n > 0) st.copy(step = OrderStep.ITEMS) else st }
+        }
+    }
+    fun goTo(step: OrderStep) {
+        if ((step == OrderStep.ITEMS || step == OrderStep.REVIEW) && _state.value.needsPhotos) {
+            _state.update { it.copy(step = OrderStep.VISIT) }
+            return
+        }
+        _state.update { it.copy(step = step, error = null) }
+    }
+    /** Photos step -> items (only with at least one photo). */
+    fun continueFromVisit() { if (!_state.value.needsPhotos) goTo(OrderStep.ITEMS) }
     fun review() { if (_state.value.cart.isNotEmpty() && (_state.value.store != null || mode == OrderMode.TRUCK_SALE)) goTo(OrderStep.REVIEW) }
-    /** Truck sale to an unnamed customer. */
-    fun walkIn() = _state.update { it.copy(store = null, step = OrderStep.ITEMS) }
+    /** Truck sale to an unnamed customer: no store, so no visit photos. */
+    fun walkIn() {
+        visit.leave()
+        _state.update { it.copy(store = null, step = OrderStep.ITEMS, photoCount = 0) }
+    }
 
     fun openAddStore() { creator.clearError(); _showAddStore.value = true }
     fun closeAddStore() { _showAddStore.value = false }
@@ -172,12 +199,13 @@ class NewOrderViewModel(private val deps: UiDeps, private val mode: OrderMode = 
     fun save() {
         val s = _state.value
         if (s.cart.isEmpty() || s.saving || s.savedUuid != null) return
+        if (s.needsPhotos) { _state.update { it.copy(step = OrderStep.VISIT, error = "Take at least one photo of the store first.") }; return }
         if (mode == OrderMode.TRUCK_SALE) { saveSale(s); return }
         val store = s.store ?: return
         _state.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
             try {
-                val id = deps.orders.place(store.clientUuid, s.cart, s.notes.trim().ifEmpty { null })
+                val id = deps.orders.place(store.clientUuid, s.cart, s.notes.trim().ifEmpty { null }, visit.uuid)
                 _state.update { it.copy(saving = false, savedUuid = id) }
             } catch (e: CancellationException) {
                 throw e

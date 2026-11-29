@@ -74,6 +74,7 @@ model User {
   truckTransfersDecided   TruckTransfer[] @relation("TransferDecidedBy")
   truckMoves              TruckMove[]
   truckCounts             TruckCount[]
+  visits                  Visit[]
 
   @@map("users")
 }
@@ -188,6 +189,7 @@ model Customer {
   locatedById      Int?            @map("located_by")
   locatedBy        User?           @relation("CustomerLocatedBy", fields: [locatedById], references: [id])
   stops            AgentStop[]
+  visits           Visit[]
   createdById      Int?            @map("created_by")
   createdBy        User?           @relation("CustomerCreatedBy", fields: [createdById], references: [id])
   createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz
@@ -219,11 +221,66 @@ model Order {
   total           Int
   saleId          Int?        @unique @map("sale_id")
   sale            Sale?       @relation(fields: [saleId], references: [id])
+  /// The visit (photos taken at the store) this order was taken during. Plain clientUuid, no FK:
+  /// visits and orders sync in separate requests and either may arrive first. Null for older APKs.
+  visitClientUuid String?     @map("visit_client_uuid")
   lines           OrderLine[]
 
   @@index([status, orderedAt])
   @@index([agentId, updatedAt])
+  @@index([visitClientUuid])
   @@map("orders")
+}
+
+/// An agent's visit to a store, with photo evidence (docs/visits-api.md). Created on the tablet
+/// (offline, idempotent by clientUuid); photos upload separately.
+model Visit {
+  id             Int          @id @default(autoincrement())
+  clientUuid     String       @unique @map("client_uuid")
+  agentId        Int          @map("agent_id")
+  agent          User         @relation(fields: [agentId], references: [id])
+  customerId     Int          @map("customer_id")
+  customer       Customer     @relation(fields: [customerId], references: [id])
+  /// Device time the visit started.
+  startedAt      DateTime     @map("started_at") @db.Timestamptz
+  /// Manila calendar day of startedAt (YYYY-MM-DD).
+  day            String
+  lat            Float?
+  lng            Float?
+  accuracy       Float?
+  /// Photos the tablet says it will upload; the web flags visits still missing some.
+  expectedPhotos Int          @default(0) @map("expected_photos")
+  receivedAt     DateTime     @default(now()) @map("received_at") @db.Timestamptz
+  photos         VisitPhoto[]
+
+  @@index([agentId, day])
+  @@index([customerId, startedAt])
+  @@index([day])
+  @@map("visits")
+}
+
+/// One photo of a visit. Files live in the private store (lib/privateStore.js), never under /uploads.
+/// After 365 days the files are deleted and path/thumbPath set to null (deletedAt records when).
+model VisitPhoto {
+  id         Int       @id @default(autoincrement())
+  clientUuid String    @unique @map("client_uuid")
+  visitId    Int       @map("visit_id")
+  visit      Visit     @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  takenAt    DateTime  @map("taken_at") @db.Timestamptz
+  lat        Float?
+  lng        Float?
+  accuracy   Float?
+  path       String?
+  thumbPath  String?   @map("thumb_path")
+  width      Int
+  height     Int
+  bytes      Int
+  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz
+  receivedAt DateTime  @default(now()) @map("received_at") @db.Timestamptz
+
+  @@index([visitId])
+  @@index([takenAt])
+  @@map("visit_photos")
 }
 
 model OrderLine {

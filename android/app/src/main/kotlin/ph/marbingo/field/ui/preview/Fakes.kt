@@ -66,10 +66,13 @@ class FakeStores(initial: List<Store> = listOf(Sample.store)) : StoreRepository 
 class FakeOrders(private val stores: FakeStores = FakeStores()) : OrderRepository {
     val all = MutableStateFlow<List<Order>>(emptyList())
     var cancelError: Exception? = null
+    /** visitClientUuid passed to the last place() call. */
+    var lastVisit: String? = null
     override fun recent(limit: Int): Flow<List<Order>> = all
     override fun forStore(storeClientUuid: String) = all.map { l -> l.filter { it.storeClientUuid == storeClientUuid } }
     override fun observe(clientUuid: String) = all.map { l -> l.firstOrNull { it.clientUuid == clientUuid } }
-    override suspend fun place(storeClientUuid: String, lines: List<CartLine>, notes: String?): String {
+    override suspend fun place(storeClientUuid: String, lines: List<CartLine>, notes: String?, visitClientUuid: String?): String {
+        lastVisit = visitClientUuid
         val id = UUID.randomUUID().toString()
         val ls = lines.map { OrderLine(it.item.id, it.item.name, it.item.unit, it.qty, it.item.sellingPrice, it.total, null, it.priced.parts) }
         val storeName = stores.all.value.firstOrNull { it.clientUuid == storeClientUuid }?.name ?: "?"
@@ -164,6 +167,35 @@ class FakeUpdate(initial: UpdateState = UpdateState.Idle) : UpdateRepository {
     override suspend fun recheckPermission() {}
 }
 
+class FakeVisits(private val now: () -> Long = System::currentTimeMillis) : VisitRepository {
+    val visits = MutableStateFlow<List<Visit>>(emptyList())
+    var startCalls = 0
+    override suspend fun startOrResume(store: Store): String {
+        startCalls++
+        val t = now()
+        visits.value.lastOrNull { it.storeClientUuid == store.clientUuid && it.startedAt >= t - VISIT_RESUME_MS }?.let { return it.clientUuid }
+        val v = Visit(UUID.randomUUID().toString(), store.clientUuid, store.name, t, emptyList(), synced = false)
+        visits.value = visits.value + v
+        return v.clientUuid
+    }
+    override fun observe(visitClientUuid: String): Flow<Visit?> = visits.map { l -> l.firstOrNull { it.clientUuid == visitClientUuid } }
+    override fun forStore(storeClientUuid: String): Flow<List<VisitSummary>> = visits.map { l ->
+        l.filter { it.storeClientUuid == storeClientUuid && it.photos.isNotEmpty() }.map { VisitSummary(it.clientUuid, it.startedAt, it.photos.size, it.synced) }
+    }
+    override suspend fun addPhoto(visitClientUuid: String, photo: CapturedPhoto) {
+        val v = visits.value.first { it.clientUuid == visitClientUuid }
+        if (v.photos.size >= MAX_VISIT_PHOTOS) throw UserFacingException("A visit can have at most $MAX_VISIT_PHOTOS photos.")
+        update(visitClientUuid) { it.copy(photos = it.photos + VisitPhoto(UUID.randomUUID().toString(), photo.takenAt, photo.file.path, false), synced = false) }
+    }
+    override suspend fun removePhoto(photoClientUuid: String) {
+        visits.value = visits.value.map { v -> v.copy(photos = v.photos.filterNot { it.clientUuid == photoClientUuid }) }
+    }
+    override suspend fun discardIfEmpty(visitClientUuid: String) {
+        visits.value = visits.value.filterNot { it.clientUuid == visitClientUuid && it.photos.isEmpty() && !it.synced }
+    }
+    private fun update(id: String, f: (Visit) -> Visit) { visits.value = visits.value.map { if (it.clientUuid == id) f(it) else it } }
+}
+
 class FakeDeps(
     override val auth: FakeAuth = FakeAuth(),
     override val catalog: FakeCatalog = FakeCatalog(),
@@ -175,4 +207,5 @@ class FakeDeps(
     override val tracking: FakeTracking = FakeTracking(),
     override val locator: FakeLocator = FakeLocator(),
     override val update: FakeUpdate = FakeUpdate(),
+    override val visits: FakeVisits = FakeVisits(),
 ) : UiDeps

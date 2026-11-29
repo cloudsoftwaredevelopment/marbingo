@@ -120,6 +120,26 @@ data class SyncStatus(
     val waitingStores: Int,
     val running: Boolean,
     val lastError: String?,
+    /** Visit photos not uploaded yet. */
+    val waitingPhotos: Int = 0,
 )
+
+/** A visit to a store with its photos (docs/visits-api.md). */
+data class Visit(
+    val clientUuid: String,
+    val storeClientUuid: String,
+    val storeName: String,
+    val startedAt: Long,
+    val photos: List<VisitPhoto>,
+    val synced: Boolean,
+)
+
+/** [uploaded] photos no longer have a local file. */
+data class VisitPhoto(val clientUuid: String, val takenAt: Long, val filePath: String, val uploaded: Boolean)
+
+data class VisitSummary(val clientUuid: String, val startedAt: Long, val photoCount: Int, val synced: Boolean)
+
+/** A photo just taken, already compressed into [file] (app-private storage). */
+data class CapturedPhoto(val file: java.io.File, val takenAt: Long, val fix: GeoFix?)
 
 data class Session(val userId: Int, val name: String, val role: String, val shopName: String, val shopMark: String)

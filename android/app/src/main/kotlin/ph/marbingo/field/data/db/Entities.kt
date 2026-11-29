@@ -78,6 +78,8 @@ data class OrderEntity(
     val cancelledReason: String?,
     val agentName: String?,
     val updatedAt: Long,
+    /** The visit (store photos) the order was taken during. */
+    val visitClientUuid: String? = null,
 )
 
 @Entity(
@@ -224,3 +226,41 @@ data class TruckSaleWithLines(
 
 /** Server stock vs. what is still available after the queued (unsynced) sales on this tablet. */
 data class TruckStockRow(val itemId: Int, val name: String, val unit: String?, val qty: Int, val available: Int)
+
+/**
+ * A visit to a store with photo evidence (docs/visits-api.md). Only visits with at least one photo are pushed;
+ * an empty one is the agent backing out and is pruned. syncState is SyncState.name.
+ */
+@Entity(tableName = "visits", indices = [Index("customerClientUuid"), Index("syncState")])
+data class VisitEntity(
+    @PrimaryKey val clientUuid: String,
+    val customerClientUuid: String,
+    val storeName: String,
+    val startedAt: Long,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val accuracy: Double? = null,
+    val syncState: String,
+    val syncError: String? = null,
+    val attempts: Int = 0,
+)
+
+/** A photo of a visit: a compressed JPEG in filesDir/visits until uploaded (then the file is deleted, the row kept). */
+@Entity(tableName = "visit_photos", indices = [Index("visitClientUuid"), Index("uploaded")])
+data class VisitPhotoEntity(
+    @PrimaryKey val clientUuid: String,
+    val visitClientUuid: String,
+    val takenAt: Long,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val accuracy: Double? = null,
+    val filePath: String,
+    val bytes: Long,
+    val uploaded: Boolean = false,
+    /** The server refused it for good (bad file, over the limit): never retried. */
+    val dropped: Boolean = false,
+    val attempts: Int = 0,
+    val lastError: String? = null,
+)
+
+data class VisitWithCount(@Embedded val visit: VisitEntity, val photoCount: Int)

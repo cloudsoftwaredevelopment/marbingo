@@ -90,6 +90,58 @@ class SyncEngine(
             for (chunk in chunks) pushChunk(chunk)
         }
         pushTruckSales()
+        pushVisits()
+    }
+
+    /**
+     * Visits with at least one photo (empty ones are the agent backing out: pruned after a day). New stores go in the same
+     * batch, as for orders. The photos themselves upload afterwards (PhotoUploader), once the visit is on the server.
+     */
+    private suspend fun pushVisits() {
+        db.visits().pruneEmpty(now() - DAY_MS)
+        for (chunk in db.visits().pendingForPush().chunked(MAX_BATCH)) {
+            val dirty = db.customers().dirty().filter { it.serverId == null }
+            val dirtyByUuid = dirty.associateBy { it.clientUuid }
+            val inputs = mutableListOf<VisitInput>()
+            for (v in chunk) {
+                val cust = dirtyByUuid[v.customerClientUuid] ?: db.customers().get(v.customerClientUuid)
+                if (cust == null) { db.visits().markError(v.clientUuid, "This store is missing on the device."); continue }
+                inputs += VisitInput(
+                    clientUuid = v.clientUuid,
+                    customerClientUuid = if (cust.serverId == null || cust.dirty) cust.clientUuid else null,
+                    customerId = if (cust.serverId != null && !cust.dirty) cust.serverId else null,
+                    startedAt = Iso.format(v.startedAt), lat = v.lat, lng = v.lng, accuracy = v.accuracy,
+                    photoCount = db.visits().photoCount(v.clientUuid),
+                )
+            }
+            if (inputs.isEmpty()) continue
+            val resp = try {
+                api.pushVisits(VisitBatchRequest(customers = dirty.map { it.toInput() }, visits = inputs))
+            } catch (e: HttpException) {
+                if (e.code() in 400..499 && e.code() != 401 && e.code() != 408 && e.code() != 429) {
+                    val msg = ApiErrors.message(e)
+                    inputs.forEach { db.visits().markError(it.clientUuid, msg) }
+                    continue
+                }
+                throw e
+            }
+            db.withTransaction {
+                resp.customers.forEach { db.customers().markSynced(it.clientUuid, it.id) }
+                for (r in resp.results) {
+                    if (r.ok) db.visits().markSynced(r.clientUuid)
+                    else db.visits().markError(r.clientUuid, r.error ?: "The server rejected this visit.")
+                }
+            }
+        }
+    }
+
+    private fun CustomerEntity.toInput(): CustomerInput {
+        val pin = hasDeviceLocation
+        return CustomerInput(
+            clientUuid, name, ownerName, phone, address, notes,
+            lat = if (pin) lat else null, lng = if (pin) lng else null,
+            locationAccuracy = if (pin) locationAccuracy else null,
+        )
     }
 
     private suspend fun pushTruckSales() {
@@ -147,6 +199,7 @@ class SyncEngine(
                 orderedAt = Iso.format(o.order.orderedAt),
                 notes = o.order.notes,
                 cancelReason = if (o.order.status.equals(OrderStatus.CANCELLED.name, ignoreCase = true)) o.order.cancelledReason ?: "Cancelled by agent" else null,
+                visitClientUuid = o.order.visitClientUuid,
                 lines = o.lines.sortedBy { it.id }.map { OrderLineInput(it.itemId, it.qty) },
             )
             sendable += o
@@ -306,5 +359,8 @@ class SyncEngine(
         }
     }
 
-    companion object { const val MAX_BATCH = 100 }
+    companion object {
+        const val MAX_BATCH = 100
+        private const val DAY_MS = 24L * 60 * 60 * 1000
+    }
 }

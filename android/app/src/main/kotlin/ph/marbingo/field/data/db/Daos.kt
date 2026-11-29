@@ -193,3 +193,62 @@ interface TruckDao {
         insertLines(lines)
     }
 }
+
+@Dao
+interface VisitDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(v: VisitEntity)
+    @Query("SELECT * FROM visits WHERE clientUuid = :uuid") suspend fun get(uuid: String): VisitEntity?
+    @Query("SELECT * FROM visits WHERE clientUuid = :uuid") fun observe(uuid: String): Flow<VisitEntity?>
+    /** The newest visit to this store that started at or after [since] (resume window). */
+    @Query("SELECT * FROM visits WHERE customerClientUuid = :store AND startedAt >= :since ORDER BY startedAt DESC LIMIT 1")
+    suspend fun latestFor(store: String, since: Long): VisitEntity?
+    @Query(
+        "SELECT v.*, (SELECT COUNT(*) FROM visit_photos p WHERE p.visitClientUuid = v.clientUuid AND p.dropped = 0) AS photoCount " +
+            "FROM visits v WHERE v.customerClientUuid = :store ORDER BY v.startedAt DESC LIMIT :limit"
+    )
+    fun forStore(store: String, limit: Int): Flow<List<VisitWithCount>>
+
+    /** Queued visits that have at least one photo; empty ones never leave the device. */
+    @Query(
+        "SELECT * FROM visits WHERE syncState IN ('QUEUED','ERROR') AND EXISTS " +
+            "(SELECT 1 FROM visit_photos p WHERE p.visitClientUuid = visits.clientUuid AND p.dropped = 0) ORDER BY startedAt"
+    )
+    suspend fun pendingForPush(): List<VisitEntity>
+    @Query("UPDATE visits SET syncState = 'SYNCED', syncError = NULL WHERE clientUuid = :uuid") suspend fun markSynced(uuid: String)
+    @Query("UPDATE visits SET syncState = 'ERROR', syncError = :error, attempts = attempts + 1 WHERE clientUuid = :uuid")
+    suspend fun markError(uuid: String, error: String)
+    /** A photo was added after the visit synced (or the server lost it): push it again. */
+    @Query("UPDATE visits SET syncState = 'QUEUED' WHERE clientUuid = :uuid") suspend fun requeue(uuid: String)
+    @Query("UPDATE visits SET lat = :lat, lng = :lng, accuracy = :accuracy WHERE clientUuid = :uuid AND lat IS NULL")
+    suspend fun setFixIfMissing(uuid: String, lat: Double, lng: Double, accuracy: Double?)
+    @Query("DELETE FROM visits WHERE clientUuid = :uuid") suspend fun delete(uuid: String)
+    /** Visits the agent abandoned before taking any photo. */
+    @Query(
+        "DELETE FROM visits WHERE syncState != 'SYNCED' AND startedAt < :before AND NOT EXISTS " +
+            "(SELECT 1 FROM visit_photos p WHERE p.visitClientUuid = visits.clientUuid)"
+    )
+    suspend fun pruneEmpty(before: Long): Int
+    @Query(
+        "SELECT COUNT(*) FROM visits WHERE syncState IN ('QUEUED','ERROR') AND EXISTS " +
+            "(SELECT 1 FROM visit_photos p WHERE p.visitClientUuid = visits.clientUuid AND p.dropped = 0)"
+    )
+    suspend fun waitingCountNow(): Int
+
+    @Insert suspend fun insertPhoto(p: VisitPhotoEntity)
+    @Query("SELECT * FROM visit_photos WHERE visitClientUuid = :visit AND dropped = 0 ORDER BY takenAt, clientUuid")
+    fun photos(visit: String): Flow<List<VisitPhotoEntity>>
+    @Query("SELECT * FROM visit_photos WHERE clientUuid = :uuid") suspend fun photo(uuid: String): VisitPhotoEntity?
+    @Query("SELECT COUNT(*) FROM visit_photos WHERE visitClientUuid = :visit AND dropped = 0") suspend fun photoCount(visit: String): Int
+    /** Photos ready to send: not yet uploaded, and their visit already exists on the server. */
+    @Query(
+        "SELECT p.* FROM visit_photos p JOIN visits v ON v.clientUuid = p.visitClientUuid " +
+            "WHERE p.uploaded = 0 AND p.dropped = 0 AND v.syncState = 'SYNCED' ORDER BY p.takenAt LIMIT :limit"
+    )
+    suspend fun uploadable(limit: Int): List<VisitPhotoEntity>
+    @Query("UPDATE visit_photos SET uploaded = 1, lastError = NULL WHERE clientUuid = :uuid") suspend fun markUploaded(uuid: String)
+    @Query("UPDATE visit_photos SET dropped = 1, lastError = :error WHERE clientUuid = :uuid") suspend fun markDropped(uuid: String, error: String)
+    @Query("UPDATE visit_photos SET attempts = attempts + 1, lastError = :error WHERE clientUuid = :uuid") suspend fun markFailed(uuid: String, error: String)
+    @Query("DELETE FROM visit_photos WHERE clientUuid = :uuid") suspend fun deletePhoto(uuid: String)
+    @Query("SELECT COUNT(*) FROM visit_photos WHERE uploaded = 0 AND dropped = 0") fun waitingPhotos(): Flow<Int>
+    @Query("SELECT COUNT(*) FROM visit_photos WHERE uploaded = 0 AND dropped = 0") suspend fun waitingPhotosNow(): Int
+}

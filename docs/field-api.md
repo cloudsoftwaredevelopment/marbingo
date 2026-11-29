@@ -54,8 +54,10 @@ Rows are those with `updatedAt > since`. Categories are always returned in full.
   { "customers": [ {clientUuid, name, ownerName?, phone?, address?, notes?} ],   // optional, upserted first
     "orders": [ { "clientUuid": "a9b2…", "customerClientUuid": "6f1c…",       // or "customerId": 3
                   "orderedAt": "…", "notes": null,
+                  "visitClientUuid": "c41d…",   // optional: the store visit (photos) it was taken during
                   "lines": [ { "itemId": 1, "qty": 20 } ] } ] }
   ```
+  Orders echo `visitClientUuid` (null for older apps). Visits and their photos: `docs/visits-api.md`.
   → 200
   ```jsonc
   { "customers": [ { "clientUuid", "id" } ],

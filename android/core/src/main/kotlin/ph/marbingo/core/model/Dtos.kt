@@ -113,6 +113,7 @@ data class OrderDto(
     val total: Long,
     val saleId: Int?,
     val lines: List<OrderLineDto>,
+    val visitClientUuid: String? = null,
 )
 
 data class SyncPullResponse(
@@ -178,6 +179,8 @@ data class OrderInput(
     val notes: String? = null,
     /** Set when the agent cancelled the order before it synced (server cancels or records it as cancelled). */
     val cancelReason: String? = null,
+    /** The visit (store photos) this order was taken during; docs/visits-api.md. */
+    val visitClientUuid: String? = null,
     val lines: List<OrderLineInput>,
 )
 
@@ -185,6 +188,26 @@ data class OrderBatchRequest(val customers: List<CustomerInput>, val orders: Lis
 data class CustomerIdResult(val clientUuid: String, val id: Int)
 data class OrderResult(val clientUuid: String, val ok: Boolean, val order: OrderDto? = null, val error: String? = null)
 data class OrderBatchResponse(val customers: List<CustomerIdResult>, val results: List<OrderResult>)
+
+// ---- Visits (docs/visits-api.md) ----
+
+data class VisitInput(
+    val clientUuid: String,
+    val customerClientUuid: String? = null,
+    val customerId: Int? = null,
+    val startedAt: String,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val accuracy: Double? = null,
+    /** Photos this visit has on the device (the web flags visits still missing some). */
+    val photoCount: Int,
+)
+data class VisitBatchRequest(val customers: List<CustomerInput>, val visits: List<VisitInput>)
+data class VisitRefDto(val id: Int)
+data class VisitResult(val clientUuid: String, val ok: Boolean, val visit: VisitRefDto? = null, val error: String? = null)
+data class VisitBatchResponse(val customers: List<CustomerIdResult>, val results: List<VisitResult>)
+data class VisitPhotoRefDto(val id: Int, val clientUuid: String)
+data class VisitPhotoResponse(val photo: VisitPhotoRefDto)
 
 data class CustomerResponse(val customer: CustomerDto)
 data class OrderResponse(val order: OrderDto)

@@ -2,6 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api, { apiError } from '../lib/api';
 import { num, peso, pesoWhole, orderTotal } from '../lib/format';
+import { useAuth } from '../context/AuthContext';
+import { can } from '../lib/roles';
+import VisitCard from '../components/VisitCard';
+import { useVisits } from './Visits';
 import '../styles/forms.css';
 import '../styles/orders.css';
 
@@ -43,7 +47,27 @@ const LocChip = ({ c }) => (c.lat != null && c.lng != null
 
 const toForm = (c) => ({ name: c.name || '', ownerName: c.ownerName || '', phone: c.phone || '', address: c.address || '', notes: c.notes || '' });
 
+// Last year of visits to one store (newest first, one page). Shown to roles with the `visits` capability.
+const yearAgo = () => new Date(Date.now() - 365 * 86400000).toLocaleDateString('en-CA', { timeZone: 'Asia/Manila' });
+function StoreVisits({ customerId }) {
+  const { data, failure, onExpired, openPhoto, lightbox } = useVisits({ customerId, from: yearAgo() });
+  return (
+    <>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 12, flexWrap: 'wrap' }}>
+        <h3 className="h2" style={{ fontSize: 17 }}>Visits</h3>
+        {data?.total > 0 && <Link to={`/visits?customerId=${customerId}&from=${yearAgo()}`}>See all {data.total} on the Visits page</Link>}
+      </div>
+      {failure && <div role="alert" className="banner-err">{failure}</div>}
+      {!data ? <p className="empty" style={{ padding: 8 }}>Loading visits…</p>
+        : data.visits.length === 0 ? <p className="empty" style={{ padding: 8 }}>No visits to this store yet.</p>
+        : <div className="visit-list">{data.visits.slice(0, 5).map((v) => <VisitCard key={v.id} v={v} showStore={false} onPhoto={openPhoto} onExpired={onExpired} />)}</div>}
+      {lightbox}
+    </>
+  );
+}
+
 function Detail({ id, onChanged }) {
+  const { user } = useAuth();
   const [d, setD] = useState(null);
   const [f, setF] = useState(BLANK);
   const [active, setActive] = useState(true);
@@ -103,6 +127,7 @@ function Detail({ id, onChanged }) {
         {ok && <div role="status" className="banner-ok"><span>{ok}</span></div>}
         <div className="actions"><button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save changes'}</button></div>
       </form>
+      {can(user, 'visits') && <StoreVisits customerId={d.customer.id} />}
       <h3 className="h2" style={{ fontSize: 17 }}>Orders</h3>
       {d.orders.length === 0 ? <p className="empty" style={{ padding: 8 }}>No orders from this store yet.</p> : (
         <div className="table-wrap">
