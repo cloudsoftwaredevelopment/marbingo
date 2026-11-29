@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import api, { apiError } from '../lib/api';
-import { UNITS, unitPlural } from '../lib/format';
+import { unitPlural } from '../lib/format';
+import { useUnits } from '../lib/units';
 import '../styles/forms.css';
 
 const BLANK = { name: '', desc: '', cat: '', sku: '', unit: 'pc', qty: '', reorder: '', cost: '', price: '' };
@@ -15,6 +16,7 @@ export default function AddItem() {
   const editing = id !== undefined;
   const [f, setF] = useState(BLANK);
   const [packs, setPacks] = useState([]);
+  const units = useUnits();
   const [types, setTypes] = useState([]);
   const [loadErr, setLoadErr] = useState('');
   const [loaded, setLoaded] = useState(!editing);
@@ -156,6 +158,9 @@ export default function AddItem() {
   const generalPackErr = (fe.packErrors || []).find((e) => e.index === -1)?.message || (!(fe.packErrors || []).length && fe.packs) || '';
   const retailC = f.price !== '' ? Number(f.price) : null;
   const unitLbl = unitPlural(f.unit);
+  // Active units, plus the item's current unit even if it was deactivated (or isn't loaded yet).
+  const unitOptions = units.filter((u) => u.active || u.id === f.unit);
+  if (!unitOptions.some((u) => u.id === f.unit)) unitOptions.push({ id: f.unit, label: f.unit, active: true });
   const typeName = (r) => types.find((t) => String(t.id) === r.packTypeId)?.name || r.name || '';
   const previewPacks = packs.filter((r) => r.packTypeId !== '' && Number(r.size) >= 2 && Number(r.price) > 0);
   const catName = cats.find((c) => String(c.id) === String(f.cat))?.name;
@@ -232,7 +237,7 @@ export default function AddItem() {
               <div className="field">
                 <label htmlFor="unit">Unit</label>
                 <select id="unit" className="select" value={f.unit} onChange={set('unit')}>
-                  {UNITS.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
+                  {unitOptions.map((u) => <option key={u.id} value={u.id}>{u.label}{u.active ? '' : ' (inactive)'}</option>)}
                 </select>
               </div>
               <div className="field">

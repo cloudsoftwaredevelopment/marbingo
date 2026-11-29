@@ -3,6 +3,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar, { navTitle } from './Sidebar';
 import BrandMark from './BrandMark';
 import { useAuth } from '../context/AuthContext';
+import { useUnits } from '../lib/units';
 
 // Desktop (>= 1024px): sidebar pinned on the left. Smaller screens: a sticky top bar whose menu button
 // slides the same sidebar in as a drawer (closes on navigation, Escape, scrim tap or the close button).
@@ -10,6 +11,7 @@ export default function Layout() {
   const { user, settings } = useAuth();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
+  useUnits(); // load unit labels/plurals once; pages re-render when they arrive
   const menuBtn = useRef(null);
   const drawer = useRef(null);
 
