@@ -86,3 +86,16 @@ form.card { margin: 0; display: flex; flex-direction: column; gap: 18px; }
   .pack-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .pack-row .rm { grid-column: 1 / -1; justify-self: start; }
 }
+
+/* SKU field with Generate / Print label buttons (own row so the code isn't squeezed) */
+.sku-field { grid-column: 1 / -1; }
+.sku-row { display: flex; gap: 8px; align-items: stretch; }
+.sku-row .input { flex: 1 1 auto; min-width: 0; }
+.sku-row .btn { flex: 0 0 auto; white-space: nowrap; }
+@media (max-width: 420px) { .sku-row { flex-wrap: wrap; } .sku-row .btn { flex: 1 1 auto; } }
+
+/* Barcode label preview (mm sizes from lib/barcode.js scaled up ~1.6x for screen) */
+.lbl-preview { display: flex; justify-content: center; padding: 12px; background: var(--line-soft); border-radius: 8px; overflow: hidden; }
+.lbl-scale { width: calc(var(--w) * 1mm); height: calc(var(--h) * 1mm); zoom: 1.6; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+.lbl-scale .lbl { width: 100%; height: 100%; }
+@media (max-width: 480px) { .lbl-preview { padding: 8px; } .lbl-scale { zoom: 1.05; } }
