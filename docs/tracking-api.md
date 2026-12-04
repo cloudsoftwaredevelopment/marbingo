@@ -11,6 +11,7 @@ The setting key is `tracking_schedule`. Its default is Mon–Sat 07:00–18:00, 
 ```
 - `GET /api/settings/tracking-schedule` (any authenticated user) → schedule
 - `PUT /api/settings/tracking-schedule` (MANAGER) → schedule. Validation: days are unique 1–7, times are HH:MM, and start must be before end.
+- Each PUT also appends `{ from, schedule }` to the setting `tracking_schedule_history` (JSON array, oldest first, seeded with the previous schedule from `1970-01-01`). Entries older than 31 days are pruned, except the one in force 31 days ago. `POST /points` judges each point by the schedule in force at its `recordedAt`, so points a tablet recorded offline before a change are still accepted. Other checks (live status) use the current schedule.
 - `GET /api/sync/pull` also returns `trackingSchedule` and `trackingConsentAt` (the caller's).
 
 ## Consent
@@ -24,7 +25,7 @@ The setting key is `tracking_schedule`. Its default is Mon–Sat 07:00–18:00, 
 { "points": [ { "recordedAt": "…", "lat": 9.3105, "lng": 123.307,
                 "accuracy": 8.5, "speed": 3.1, "bearing": 270, "battery": 82 } ] }   // at most 500
 ```
-→ `{ "accepted": 120, "duplicates": 3, "rejected": 2 }`.
+→ `{ "accepted": 120, "duplicates": 3, "rejected": 2, "rejectedReasons": { "schedule": 2 } }`. `rejectedReasons` counts rejects by reason (`invalid`, `time`, `range`, `accuracy`, `future`, `old`, `schedule`).
 - A point is **rejected** (not stored) if it falls outside the work schedule (Manila time), is more than 10 minutes in the future, is older than 30 days, has lat/lng out of range, or has accuracy above 500 m.
 - **Duplicates** are points with the same agent and `recordedAt`, and they're ignored.
 - The agent is always `req.user`.
@@ -47,6 +48,7 @@ The tablet records **state changes** during work hours and uploads them like poi
 | `airplane` | `airplane_on` / `airplane_off` | Airplane mode |
 | `data` | `data_off` / `data_on` | Mobile data switched off (only on tablets with a SIM) |
 | `signal` | `no_signal` / `signal_back` | No internet with data on; gaps < 2 min are ignored |
+| `battery` | `battery_restricted` / `battery_ok` | Android battery optimisation is not disabled for the app (it may pause tracking). Warning only: location is still recorded, so it counts as neither No location nor Offline; it ranks last in the live alerts |
 | `clock` | `auto_time_off` / `auto_time_on` | Automatic date/time turned off |
 
 One-off events: `clock_changed` (`detail.shiftMs`, the clock was set by hand) and `clock_skew` (server-made, see below).

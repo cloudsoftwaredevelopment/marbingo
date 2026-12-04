@@ -61,6 +61,15 @@ class DeviceMonitorTest {
         assertEquals(listOf("data_off" to off, "gps_off" to gpsOff, "data_on" to snap.wallMs, "gps_on" to snap.wallMs), events())
     }
 
+    @Test fun batteryOptimisationBecomesRestrictedAndOkEvents() = runBlocking {
+        snap = snap.copy(batteryExempt = false)
+        monitor.onServiceStart()
+        assertEquals(listOf("battery_restricted" to t0), events())
+        advance(30_000); snap = snap.copy(batteryExempt = true)
+        monitor.checkStates()
+        assertEquals(listOf("battery_restricted" to t0, "battery_ok" to snap.wallMs), events())
+    }
+
     @Test fun noSimAndOfflineIsNoSignalNotDataOff() = runBlocking {
         snap = snap.copy(mobileDataOn = null, online = false)
         monitor.onServiceStart()

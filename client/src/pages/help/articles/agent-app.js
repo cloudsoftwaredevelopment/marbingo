@@ -103,6 +103,7 @@ export default [
         'When the tablet is switched off or restarted.',
         'When Marbingo Field is stopped or closed by the phone.',
         'When mobile data, airplane mode or GPS is turned on or off, or the signal is lost for a while.',
+        'When Android battery saver is not turned off for Marbingo Field, because it may pause tracking.',
         'When location permission is removed, or the date and time setting is changed.',
         'When a fake-location app is used. Fake locations are not saved.',
       ] },

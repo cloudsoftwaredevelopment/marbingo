@@ -145,6 +145,7 @@ export default [
         '**No location**: time when the tablet could not record where the agent was (tablet off, app stopped, fake GPS, GPS off, or permission removed). This time is a real hole in the route.',
         '**Offline**: time with no internet (airplane mode, mobile data off, or no signal). The location was **still recorded** and uploads later, so the route is not lost.'
       ] },
+      { type: 'p', text: '**Battery saver may pause tracking** is only a warning: the tablet still records location, but Android battery optimisation is not turned off for Marbingo Field, so it may stop in the background. It counts in neither total.' },
       { type: 'h', text: 'Colours' },
       { type: 'list', items: [
         'Red: no location was recorded.',

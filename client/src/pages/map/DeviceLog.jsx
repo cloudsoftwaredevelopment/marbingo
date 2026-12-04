@@ -10,6 +10,7 @@ const KINDS = {
   airplane: { label: 'Airplane mode on', tone: 'off' },
   data: { label: 'Mobile data switched off', tone: 'off' },
   signal: { label: 'No signal', tone: 'muted' },
+  battery: { label: 'Battery saver may pause tracking', tone: 'muted' },
   clock: { label: 'Automatic time turned off', tone: 'muted' },
 };
 

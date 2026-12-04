@@ -265,6 +265,34 @@ class SyncEngineTest {
         assertEquals(0, db.orders().waitingCountNow())
     }
 
+    @Test fun signOutRefusedWithUnsentLocationPointsAndTriesUploadFirst() = runBlocking {
+        db.locationPoints().insert(ph.marbingo.field.data.db.LocationPointEntity(recordedAt = 100, lat = 1.0, lng = 1.0, accuracy = null, speed = null, bearing = null, battery = null))
+        var uploads = 0
+        val hooks = object : ph.marbingo.field.data.AuthHooks {
+            override suspend fun afterSignIn() {}
+            override suspend fun beforeSignOut() { uploads++ } // upload "fails": the point stays pending
+            override suspend fun afterSignOut() {}
+        }
+        val auth = AuthRepositoryImpl(ApiClient.create(server.url("/").toString(), tokens), prefsStore(), db, engine, trigger, hooks)
+        assertFalse(auth.signOut())
+        assertEquals(1, uploads)
+        assertFalse(trigger.cancelled)
+        assertEquals(1, db.locationPoints().pendingCountNow())
+        assertTrue(auth.signOut(force = true))
+        assertEquals(0, db.locationPoints().pendingCountNow())
+    }
+
+    @Test fun signOutAllowedWhenUploadHookClearsLocationPoints() = runBlocking {
+        db.locationPoints().insert(ph.marbingo.field.data.db.LocationPointEntity(recordedAt = 100, lat = 1.0, lng = 1.0, accuracy = null, speed = null, bearing = null, battery = null))
+        val hooks = object : ph.marbingo.field.data.AuthHooks {
+            override suspend fun afterSignIn() {}
+            override suspend fun beforeSignOut() { db.locationPoints().markUploaded(db.locationPoints().pending(10).map { it.id }) }
+            override suspend fun afterSignOut() {}
+        }
+        val auth = AuthRepositoryImpl(ApiClient.create(server.url("/").toString(), tokens), prefsStore(), db, engine, trigger, hooks)
+        assertTrue(auth.signOut())
+    }
+
     @Test fun signOutAllowedWhenNothingWaiting() = runBlocking {
         val auth = AuthRepositoryImpl(ApiClient.create(server.url("/").toString(), tokens), prefsStore(), db, engine, trigger)
         assertTrue(auth.signOut())

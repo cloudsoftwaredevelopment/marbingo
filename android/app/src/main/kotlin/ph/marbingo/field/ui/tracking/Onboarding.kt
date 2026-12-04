@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -53,7 +54,7 @@ data class StepUi(
     val step: SetupStep,
     val number: Int,
     val done: Boolean,
-    /** Steps 1-3 are required; 4-5 are recommended. */
+    /** Consent, precise, all-the-time and battery are required; notifications are recommended. */
     val required: Boolean,
     /** Earlier required steps are done, so this one can be acted on. */
     val enabled: Boolean,
@@ -68,6 +69,8 @@ data class OnboardingUi(
     /** Android 11+ sends "all the time" through the app's settings page. */
     val backgroundViaSettings: Boolean,
     val brandTip: String?,
+    /** Known auto-start screens for this brand (empty for other brands). */
+    val autoStart: List<ComponentRef> = emptyList(),
 ) {
     val allDone get() = steps.all { it.done }
 }
@@ -108,7 +111,7 @@ class OnboardingViewModel(
                 if (sdkInt >= Build.VERSION_CODES.TIRAMISU) add(SetupStep.NOTIFICATIONS to p.notifications)
                 add(SetupStep.BATTERY to p.batteryExempt)
             }
-            val requiredSteps = setOf(SetupStep.CONSENT, SetupStep.PRECISE, SetupStep.BACKGROUND)
+            val requiredSteps = setOf(SetupStep.CONSENT, SetupStep.PRECISE, SetupStep.BACKGROUND, SetupStep.BATTERY)
             val steps = applicable.mapIndexed { i, (step, done) ->
                 val earlierRequiredDone = applicable.take(i).filter { it.first in requiredSteps }.all { it.second }
                 StepUi(step, i + 1, done, step in requiredSteps, enabled = earlierRequiredDone)
@@ -124,6 +127,7 @@ class OnboardingViewModel(
                 brandTip = if (brand in AGGRESSIVE_BRANDS)
                     "On this ${manufacturer.trim().replaceFirstChar { it.uppercase() }} device also open Settings → Apps → Marbingo Field → Battery and choose No restrictions / Allow background activity. Otherwise Android may stop location sharing."
                 else null,
+                autoStart = AutoStart.componentsFor(brand),
             )
         }
 
@@ -153,6 +157,11 @@ fun TrackingSetupScreen(vm: OnboardingViewModel, nav: NavController, forced: Boo
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.refresh() }
 
     if (forced) androidx.activity.compose.BackHandler {} // can't back out of the required steps
+
+    // The battery step must never trap the agent: once they have tried it (some tablets refuse or have no such
+    // screen), they may continue. Tracking runs without it; the office sees a "battery saver" warning instead.
+    var batteryTried by rememberSaveable { mutableStateOf(false) }
+    val canContinue = ui.canContinue || (batteryTried && ui.steps.filter { it.required && it.step != SetupStep.BATTERY }.all { it.done })
 
     fun done() { if (!nav.popBackStack()) nav.navigate(Routes.HOME) }
 
@@ -227,7 +236,7 @@ fun TrackingSetupScreen(vm: OnboardingViewModel, nav: NavController, forced: Boo
                         }
                         SetupStep.BATTERY -> {
                             Text(
-                                "Let Marbingo Field keep running while the tablet sleeps, so no part of your day is missed. Recommended.",
+                                "Let Marbingo Field keep running while the tablet sleeps, so no part of your day is missed. Required.",
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             ui.brandTip?.let {
@@ -236,13 +245,25 @@ fun TrackingSetupScreen(vm: OnboardingViewModel, nav: NavController, forced: Boo
                             }
                             if (!s.done) {
                                 Spacer(Modifier.height(10.dp))
-                                SecondaryButton("Allow background activity", { requestIgnoreBatteryOptimizations(context) }, Modifier.fillMaxWidth(), enabled = s.enabled)
+                                SecondaryButton(
+                                    "Allow background activity",
+                                    { requestIgnoreBatteryOptimizations(context); batteryTried = true },
+                                    Modifier.fillMaxWidth(), enabled = s.enabled,
+                                )
+                                if (ui.autoStart.isNotEmpty()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    SecondaryButton("Open auto-start settings", { openAutoStartSettings(context, ui.autoStart) }, Modifier.fillMaxWidth(), enabled = s.enabled)
+                                }
+                                if (batteryTried) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text("If the tablet didn't allow it, you can continue. Your manager will see a battery saver warning.", style = MaterialTheme.typography.bodySmall, color = Mb.Warn)
+                                }
                             }
                         }
                     }
                 }
             }
-            if (ui.canContinue) {
+            if (canContinue) {
                 PrimaryButton(
                     if (ui.allDone) "Done" else "Continue",
                     ::done,
@@ -250,12 +271,12 @@ fun TrackingSetupScreen(vm: OnboardingViewModel, nav: NavController, forced: Boo
                 )
                 if (!ui.allDone) {
                     Text(
-                        "The remaining steps are recommended: they make sharing more reliable.",
+                        "The remaining steps make sharing more reliable.",
                         style = MaterialTheme.typography.bodySmall, color = Mb.Muted,
                     )
                 }
             } else {
-                Text("Finish steps 1 to ${ui.steps.count { it.required }} to continue.", style = MaterialTheme.typography.bodySmall, color = Mb.Muted)
+                Text("Finish the required steps to continue.", style = MaterialTheme.typography.bodySmall, color = Mb.Muted)
             }
         }
     }
@@ -296,15 +317,23 @@ internal fun openAppSettings(context: Context) {
     try { context.startActivity(intent) } catch (_: Exception) { }
 }
 
-@SuppressLint("BatteryLife") // a sideloaded business app whose whole job is to keep sharing location while on duty
-internal fun requestIgnoreBatteryOptimizations(context: Context) {
-    val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    try {
-        context.startActivity(direct)
-    } catch (_: Exception) {
+/** Opens the brand's auto-start screen (first that starts; no resolveActivity as package visibility hides other apps), else the app details page. */
+internal fun openAutoStartSettings(context: Context, candidates: List<ComponentRef>) {
+    for (c in candidates) {
+        val intent = Intent().setClassName(c.pkg, c.cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         try {
-            context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: Exception) { openAppSettings(context) }
+            context.startActivity(intent)
+            return
+        } catch (_: Exception) { } // not installed, not exported, or refused: try the next one
     }
+    openAppSettings(context)
+}
+
+/** True when some settings screen opened. False means none could (no dead end: the screen then lets the agent continue). */
+@SuppressLint("BatteryLife") // a sideloaded business app whose whole job is to keep sharing location while on duty
+internal fun requestIgnoreBatteryOptimizations(context: Context): Boolean {
+    fun tryStart(i: Intent): Boolean = try { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (_: Exception) { false }
+    return tryStart(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))) ||
+        tryStart(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) ||
+        tryStart(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
 }

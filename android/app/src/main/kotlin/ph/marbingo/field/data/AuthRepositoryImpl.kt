@@ -65,7 +65,10 @@ class AuthRepositoryImpl(
         // Another account's data is on this device: keep its unsent work safe, otherwise start clean.
         val owner = tokens.dataOwnerId
         if (owner != null && owner != resp.user.id) {
-            val waiting = withContext(Dispatchers.IO) { db.orders().waitingCountNow() + db.truck().waitingCountNow() + db.customers().dirtyCountNow() + db.visits().waitingCountNow() + db.visits().waitingPhotosNow() }
+            // Send that account's GPS points while its session may still work. Points don't block the switch: a stuck
+            // point (expired account) must never lock the tablet for the next agent.
+            try { hooks.beforeSignOut() } catch (_: Exception) {}
+            val waiting = withContext(Dispatchers.IO) { waitingNow(includeLocation = false) }
             if (waiting > 0) {
                 throw UserFacingException("Another account has orders on this device that haven't synced yet. Sign in with that account first.")
             }
@@ -92,15 +95,22 @@ class AuthRepositoryImpl(
         return currentSession() ?: throw UserFacingException("Couldn't sign in. Try again.")
     }
 
+    /** Unsent work that clearAllTables() would destroy. */
+    private suspend fun waitingNow(includeLocation: Boolean = true): Int =
+        db.orders().waitingCountNow() + db.truck().waitingCountNow() + db.customers().dirtyCountNow() + db.visits().waitingCountNow() + db.visits().waitingPhotosNow() +
+            (if (includeLocation) db.locationPoints().pendingCountNow() else 0)
+
     override suspend fun signOut(force: Boolean): Boolean {
         if (!force) {
-            val waiting = withContext(Dispatchers.IO) { db.orders().waitingCountNow() + db.truck().waitingCountNow() + db.customers().dirtyCountNow() + db.visits().waitingCountNow() + db.visits().waitingPhotosNow() }
+            // Best-effort upload first (GPS points, device log): only what is still unsent afterwards blocks the sign-out.
+            try { hooks.beforeSignOut() } catch (_: Exception) {}
+            val waiting = withContext(Dispatchers.IO) { waitingNow() }
             if (waiting > 0) return false
         }
         trigger.cancelAll()
-        try { hooks.beforeSignOut() } catch (_: Exception) {}
+        if (force) try { hooks.beforeSignOut() } catch (_: Exception) {}
         withContext(Dispatchers.IO) { db.clearAllTables() }
-            try { hooks.onDataCleared() } catch (_: Exception) {}
+        try { hooks.onDataCleared() } catch (_: Exception) {}
         tokens.dataOwnerId = null
         tokens.clear()
         try { hooks.afterSignOut() } catch (_: Exception) {}

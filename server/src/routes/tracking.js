@@ -82,9 +82,9 @@ async function ensureFresh(agentId, day) {
     if (last.recordedAt.getTime() > rec.latest && Date.now() - rec.at >= RECOMPUTE_MS) await recomputeDay(agentId, day);
     return;
   }
-  const stop = await prisma.agentStop.findFirst({ where: { agentId, day }, orderBy: { endedAt: 'desc' }, select: { endedAt: true, placeId: true } });
-  // placeId null: stops built before traffic scoring (scripts/backfill-stop-kinds.js normally covers them).
-  if (!stop || last.recordedAt > stop.endedAt || stop.placeId === null) await recomputeDay(agentId, day);
+  // Nothing recorded in this process (first read, or after a restart): rebuild once, so points backfilled into
+  // the middle of an older day while the server was down are not missed.
+  await recomputeDay(agentId, day);
 }
 
 async function freshenDays(days, agentId) {
@@ -109,19 +109,21 @@ router.post('/points', uploaders, wrap(async (req, res) => {
   // Data Privacy Act: no location is stored until the agent has acknowledged the tracking notice.
   if (!req.user.trackingConsentAt) return fail(res, 403, 'Accept the location sharing notice in the app first.');
   if (list.length > MAX_POINTS) return fail(res, 400, `Send at most ${MAX_POINTS} points at a time.`);
-  const schedule = await T.readSchedule(prisma);
+  const schedule = await T.readScheduleResolver(prisma);
   const now = new Date();
   const valid = [];
+  const rejectedReasons = {};
   for (const raw of list) {
     const r = T.validatePoint(raw, schedule, now);
     if (r.point) valid.push({ ...r.point, agentId: req.user.id });
+    else rejectedReasons[r.reason] = (rejectedReasons[r.reason] || 0) + 1;
   }
   const created = valid.length ? (await prisma.locationPoint.createMany({ data: valid, skipDuplicates: true })).count : 0;
   if (created) {
     const days = new Set(valid.map((p) => T.manilaParts(p.recordedAt).day));
     for (const day of days) scheduleRecompute(req.user.id, day);
   }
-  res.json({ accepted: created, duplicates: valid.length - created, rejected: list.length - valid.length });
+  res.json({ accepted: created, duplicates: valid.length - created, rejected: list.length - valid.length, rejectedReasons });
   // After the response: a live-map problem must never change what the tablet sees.
   if (created && req.user.role === 'AGENT') {
     try { hub.publish('points', buildPointsPayload(req.user.id, valid)); } catch (e) { console.error('live publish failed', e); }

@@ -82,9 +82,54 @@ async function readSchedule(prisma) {
   return row ? parseSchedule(row.value) : DEFAULT_SCHEDULE;
 }
 
+// The schedule in force at `date`: the newest history entry (oldest first, { from, schedule }) that began at or
+// before it, else the current schedule.
+function scheduleAt(history, current, date) {
+  const t = date.getTime();
+  let found = null;
+  for (const h of Array.isArray(history) ? history : []) {
+    const from = new Date(h && h.from).getTime();
+    if (Number.isNaN(from) || !h.schedule) continue;
+    if (from <= t) found = h.schedule; else break;
+  }
+  return found || current;
+}
+
+function parseHistory(raw) {
+  try {
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list)) return [];
+    return list.map((h) => ({ from: h && h.from, schedule: validateSchedule(h && h.schedule).schedule }))
+      .filter((h) => h.schedule && !Number.isNaN(new Date(h.from).getTime()));
+  } catch {
+    return [];
+  }
+}
+
+// Appends a change to the history; keeps entries inside the 31-day window plus the one in force at its start.
+function appendHistory(history, previous, next, now = new Date()) {
+  const list = history.length ? history.slice() : [{ from: '1970-01-01T00:00:00.000Z', schedule: previous }];
+  list.push({ from: now.toISOString(), schedule: next });
+  const cut = now.getTime() - 31 * DAY_MS;
+  let keepFrom = 0;
+  list.forEach((h, i) => { if (new Date(h.from).getTime() <= cut) keepFrom = i; });
+  return list.slice(keepFrom);
+}
+
+// (date) => the schedule in force then, so points recorded before a change are judged by the old hours.
+async function readScheduleResolver(prisma) {
+  const [cur, hist] = await Promise.all([
+    readSchedule(prisma),
+    prisma.setting.findUnique({ where: { key: 'tracking_schedule_history' } }),
+  ]);
+  const history = hist ? parseHistory(hist.value) : [];
+  return (date) => scheduleAt(history, cur, date);
+}
+
 const num = (v) => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
 // Returns { point } (normalised for storage) or { reason } when the point must be rejected.
+// `schedule` is a schedule object or a function (date) => schedule.
 function validatePoint(raw, schedule = DEFAULT_SCHEDULE, now = new Date()) {
   if (!raw || typeof raw !== 'object') return { reason: 'invalid' };
   const recordedAt = new Date(raw.recordedAt);
@@ -97,7 +142,7 @@ function validatePoint(raw, schedule = DEFAULT_SCHEDULE, now = new Date()) {
   const age = now.getTime() - recordedAt.getTime();
   if (age < -600000) return { reason: 'future' };
   if (age > 30 * DAY_MS) return { reason: 'old' };
-  if (!inSchedule(recordedAt, schedule)) return { reason: 'schedule' };
+  if (!inSchedule(recordedAt, typeof schedule === 'function' ? schedule(recordedAt) : schedule)) return { reason: 'schedule' };
   const battery = num(raw.battery);
   return {
     point: {
@@ -228,5 +273,6 @@ function summarise(points, allStops) {
 
 module.exports = {
   DEFAULT_SCHEDULE, haversine, manilaParts, parseHM, inSchedule, validateSchedule, parseSchedule, readSchedule,
+  scheduleAt, parseHistory, appendHistory, readScheduleResolver,
   validatePoint, detectStops, matchStore, simplify, summarise, tMs,
 };

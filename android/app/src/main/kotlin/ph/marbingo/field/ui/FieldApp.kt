@@ -102,7 +102,9 @@ private fun AppNav(session: Session?) {
         if (checkedSetup || currentRoute == null || currentRoute == Routes.SIGN_IN) return@LaunchedEffect
         checkedSetup = true
         val st = deps.tracking.state.first()
+        // Tracking never waits for the battery exemption: an install that is otherwise set up just sees the step again, and can go back.
         if (!st.setupComplete) nav.navigate(Routes.trackingSetup(forced = session.role == "AGENT")) { launchSingleTop = true }
+        else if (!st.permissions.batteryExempt && session.role == "AGENT") nav.navigate(Routes.trackingSetup(forced = false)) { launchSingleTop = true }
     }
 
     NavHost(nav, startDestination = start) {

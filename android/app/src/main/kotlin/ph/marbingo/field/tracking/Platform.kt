@@ -68,6 +68,7 @@ class AndroidDeviceProbe(private val context: Context) : DeviceProbe {
             gpsOn = perms.gpsEnabled,
             locationAllowed = perms.fine && perms.background,
             autoTime = global(Settings.Global.AUTO_TIME)?.let { it == 1 },
+            batteryExempt = perms.batteryExempt,
         )
     }
 

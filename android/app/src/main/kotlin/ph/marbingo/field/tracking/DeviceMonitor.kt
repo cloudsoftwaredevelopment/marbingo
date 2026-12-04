@@ -20,6 +20,8 @@ data class DeviceSnapshot(
     /** Precise location "all the time". */
     val locationAllowed: Boolean,
     val autoTime: Boolean?,
+    /** The app is exempt from battery optimisation ("Allow background activity"). */
+    val batteryExempt: Boolean = true,
 )
 
 interface DeviceProbe { fun snapshot(): DeviceSnapshot }
@@ -160,6 +162,7 @@ class DeviceMonitor(
             "gps" to ("gps_off" to "gps_on"),
             "permission" to ("permission_revoked" to "permission_granted"),
             "clock" to ("auto_time_off" to "auto_time_on"),
+            "battery" to ("battery_restricted" to "battery_ok"),
             MOCK to ("mock_on" to "mock_off"),
         )
 
@@ -171,6 +174,7 @@ class DeviceMonitor(
             if (!snap.gpsOn) add("gps")
             if (!snap.locationAllowed) add("permission")
             if (snap.autoTime == false) add("clock")
+            if (!snap.batteryExempt) add("battery")
             if (MOCK in prev) add(MOCK)
         }
 

@@ -202,6 +202,13 @@ class NewOrderViewModelTest {
         assertNull(auth.sessionState.value)
     }
 
+    @Test fun refusalTextMentionsLocationPoints() {
+        assertEquals("3 location points haven't been sent yet. Sign out anyway and lose them?",
+            SettingsViewModel.refusalText(SyncStatus(null, 0, 0, false, null, waitingLocation = 3)))
+        assertEquals("1 order hasn't synced yet. Sign out anyway and lose them?",
+            SettingsViewModel.refusalText(SyncStatus(null, 1, 0, false, null, waitingLocation = 3)))
+    }
+
     @Test fun signOutWithoutPendingGoesStraightThrough() = runTest {
         val auth = FakeAuth()
         val vm = SettingsViewModel(FakeDeps(auth = auth))

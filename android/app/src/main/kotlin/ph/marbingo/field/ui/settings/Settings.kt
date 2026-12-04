@@ -144,9 +144,10 @@ class SettingsViewModel(private val deps: UiDeps) : ViewModel() {
                 st.waitingOrders > 0 -> "${Fmt.plural(st.waitingOrders, "order")} ${if (st.waitingOrders == 1) "hasn't" else "haven't"}"
                 st.waitingStores > 0 -> "${Fmt.plural(st.waitingStores, "store")} ${if (st.waitingStores == 1) "hasn't" else "haven't"}"
                 st.waitingPhotos > 0 -> "${Fmt.plural(st.waitingPhotos, "visit photo")} ${if (st.waitingPhotos == 1) "hasn't" else "haven't"}"
+                st.waitingLocation > 0 -> "${Fmt.plural(st.waitingLocation, "location point")} ${if (st.waitingLocation == 1) "hasn't" else "haven't"}"
                 else -> "Some data hasn't"
             }
-            return "$what synced yet. Sign out anyway and lose them?"
+            return "$what ${if (st.waitingLocation > 0 && st.waitingOrders + st.waitingStores + st.waitingPhotos == 0) "been sent" else "synced"} yet. Sign out anyway and lose them?"
         }
     }
 }

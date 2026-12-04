@@ -20,6 +20,7 @@ const TYPES = {
   permission_revoked: ['permission', true], permission_granted: ['permission', false],
   mock_on: ['mock', true], mock_off: ['mock', false],
   auto_time_off: ['clock', true], auto_time_on: ['clock', false],
+  battery_restricted: ['battery', true], battery_ok: ['battery', false],
 };
 // One-off events, not part of a gap.
 const INSTANT = new Set(['clock_changed', 'clock_skew']);
@@ -29,7 +30,8 @@ const NO_LOCATION = ['power', 'app', 'gps', 'permission', 'mock'];
 // Location is still recorded (and uploaded later) during these; the tablet just can't be reached.
 const OFFLINE = ['data', 'airplane', 'signal'];
 // Most serious first: what the live list shows when several are open.
-const ALERT_ORDER = ['power', 'app', 'mock', 'gps', 'permission', 'airplane', 'data'];
+// 'battery' is only a warning (location is still recorded), so it is not in NO_LOCATION or OFFLINE.
+const ALERT_ORDER = ['power', 'app', 'mock', 'gps', 'permission', 'airplane', 'data', 'battery'];
 
 const isType = (t) => Object.prototype.hasOwnProperty.call(TYPES, t) || INSTANT.has(t);
 

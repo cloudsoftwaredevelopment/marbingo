@@ -90,3 +90,19 @@ test('currentAlert picks the most serious open gap and ignores signal', () => {
   assert.equal(a.since.getTime(), manila('10:00').getTime());
   assert.equal(D.currentAlert([ev('data_off', '09:00'), ev('data_on', '09:10')]), null);
 });
+
+test('battery warning is a gap kind but not a no-location or offline gap', () => {
+  assert.deepEqual(D.TYPES.battery_restricted, ['battery', true]);
+  assert.deepEqual(D.TYPES.battery_ok, ['battery', false]);
+  assert.ok(!D.NO_LOCATION.includes('battery') && !D.OFFLINE.includes('battery'));
+  const log = D.dayLog([ev('battery_restricted', '08:00'), ev('battery_ok', '09:00')], { day: DAY, schedule: SCHEDULE, now: manila('17:00') });
+  assert.equal(log.gaps[0].kind, 'battery');
+  assert.equal(log.summary.noLocationS, 0);
+  assert.equal(log.summary.offlineS, 0);
+  assert.equal(D.validateEvent({ type: 'battery_restricted', at: manila('08:00').toISOString() }, manila('12:00')).event.type, 'battery_restricted');
+});
+
+test('currentAlert ranks battery last', () => {
+  assert.equal(D.currentAlert([ev('battery_restricted', '08:00')]).kind, 'battery');
+  assert.equal(D.currentAlert([ev('battery_restricted', '08:00'), ev('data_off', '09:00')]).kind, 'data');
+});

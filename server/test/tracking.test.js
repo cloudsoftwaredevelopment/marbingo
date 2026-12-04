@@ -151,3 +151,38 @@ test('osrm falls back to raw geometry when OSRM_URL is unset', async () => {
     if (saved !== undefined) process.env.OSRM_URL = saved;
   }
 });
+
+test('scheduleAt picks the schedule in force at a time; validatePoint accepts a resolver', () => {
+  const wide = { days: [1, 2, 3, 4, 5, 6], start: '07:00', end: '18:00' };
+  const narrow = { days: [1, 2, 3, 4, 5], start: '08:00', end: '16:00' };
+  const history = [
+    { from: '1970-01-01T00:00:00.000Z', schedule: wide },
+    { from: '2026-10-26T04:00:00.000Z', schedule: narrow },
+  ];
+  const before = new Date('2026-10-26T03:00:00Z'); // 11:00 Manila, before the change
+  const after = new Date('2026-10-26T05:00:00Z');
+  assert.equal(T.scheduleAt(history, narrow, before), wide);
+  assert.equal(T.scheduleAt(history, narrow, after), narrow);
+  assert.equal(T.scheduleAt([], narrow, before), narrow);
+  const late = new Date('2026-10-26T09:30:00Z'); // 17:30 Manila: wide yes, narrow no
+  const resolver = (d) => T.scheduleAt([{ from: '1970-01-01T00:00:00.000Z', schedule: wide }, { from: '2026-10-26T10:00:00.000Z', schedule: narrow }], narrow, d);
+  const now = new Date('2026-10-26T11:00:00Z');
+  const raw = { recordedAt: late.toISOString(), lat: 9.3, lng: 123.3, accuracy: 8 };
+  assert.ok(T.validatePoint(raw, resolver, now).point);
+  assert.equal(T.validatePoint(raw, narrow, now).reason, 'schedule');
+});
+
+test('appendHistory seeds, appends and prunes to the 31-day window', () => {
+  const a = { days: [1], start: '07:00', end: '18:00' };
+  const b = { days: [2], start: '07:00', end: '18:00' };
+  const c = { days: [3], start: '07:00', end: '18:00' };
+  const now = new Date('2026-12-04T00:00:00Z');
+  const h1 = T.appendHistory([], a, b, new Date('2026-10-01T00:00:00Z'));
+  assert.deepEqual(h1.map((h) => h.schedule), [a, b]);
+  const h2 = T.appendHistory(h1, b, c, now); // b began 64 days ago: still the one in force 31 days ago
+  assert.deepEqual(h2.map((h) => h.schedule), [b, c]);
+  const h3 = T.appendHistory(h2, c, a, new Date('2026-12-05T00:00:00Z'));
+  assert.deepEqual(h3.map((h) => h.schedule), [b, c, a]);
+  assert.deepEqual(T.parseHistory('nope'), []);
+  assert.equal(T.parseHistory(JSON.stringify(h3)).length, 3);
+});
