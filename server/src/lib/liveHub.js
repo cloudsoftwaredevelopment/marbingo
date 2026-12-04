@@ -57,6 +57,9 @@ function createStreamHandler({
   let total = 0;
 
   function handler(req, res) {
+    // The client can leave while authenticate() reads the DB: its 'close' has then already fired and
+    // would never reach the listener below, leaving a slot, a subscriber and timers behind.
+    if (res.destroyed || res.writableEnded || (req.socket && req.socket.destroyed)) return undefined;
     if (total >= maxTotal) {
       return res.status(503).json({ error: 'Too many live map viewers. Try again in a minute.' });
     }

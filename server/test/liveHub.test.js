@@ -185,6 +185,20 @@ test('stream: revalidation closes revoked users, ignores DB errors', async (t) =
   r2.emit('close');
 });
 
+test('stream: a client that left during authentication is not registered', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] });
+  const { hub, handler } = setup();
+  const gone = fakeRes();
+  gone.destroyed = true;
+  handler(fakeReq(), gone);
+  const req = fakeReq();
+  req.socket = { ...req.socket, destroyed: true };
+  handler(req, fakeRes());
+  assert.deepEqual(handler.stats(), { total: 0, users: 0 });
+  assert.equal(hub.listenerCount(), 0);
+  assert.equal(gone.text, '');
+});
+
 test('stream: res close cleans up exactly once', (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'] });
   const { hub, handler } = setup();
