@@ -22,6 +22,10 @@ object Sample {
 }
 
 class FakeAuth(initial: Session? = Sample.session, var refuseUnlessForced: Boolean = false) : AuthRepository {
+    /** What the next signOut call returns instead of the default; Done still ends the session. */
+    var signOutResult: SignOutResult? = null
+    var lastCode: String? = null
+    var signOutCalls = 0
     val sessionState = MutableStateFlow(initial)
     override val session: Flow<Session?> = sessionState
     var signInError: Exception? = null
@@ -30,11 +34,15 @@ class FakeAuth(initial: Session? = Sample.session, var refuseUnlessForced: Boole
         signInError?.let { if (!(discardOtherAccountPoints && it is ph.marbingo.field.data.OtherAccountPointsException)) throw it }
         return Sample.session.also { sessionState.value = it }
     }
-    override suspend fun signOut(force: Boolean): Boolean {
+    override suspend fun signOut(code: String?, force: Boolean): SignOutResult {
+        signOutCalls++
+        lastCode = code
         forced = force
-        if (refuseUnlessForced && !force) return false
+        signOutResult?.let { r -> if (r === SignOutResult.Done) sessionState.value = null; return r }
+        if (sessionState.value?.role != "MANAGER" && code == null) return SignOutResult.NeedsCode
+        if (refuseUnlessForced && !force) return SignOutResult.UnsentWork(1)
         sessionState.value = null
-        return true
+        return SignOutResult.Done
     }
 }
 

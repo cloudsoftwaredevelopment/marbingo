@@ -28,6 +28,7 @@
 .mk-agent { position: relative; display: flex; width: 40px; height: 40px; align-items: center; justify-content: center; }
 .mk-agent b { position: relative; z-index: 1; display: flex; width: 34px; height: 34px; align-items: center; justify-content: center; border-radius: 50%; background: var(--sb-accent); color: var(--ink); border: 3px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.4); font: 700 12px var(--font-sans); }
 .mk-agent.signal_lost b, .mk-agent.off_duty b { background: #A9A497; color: #fff; }
+.mk-agent.signed_out b { background: #fff; color: var(--muted); border: 3px dashed var(--muted); box-shadow: none; }
 .mk-agent .pulse { position: absolute; inset: 0; border-radius: 50%; background: rgba(123,195,160,.55); animation: mk-pulse 2s ease-out infinite; }
 @keyframes mk-pulse { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(1.5); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .mk-agent .pulse { animation: none; opacity: .4; } }
@@ -83,3 +84,10 @@
 .mp-follow { min-height: 32px; padding: 0 12px; border: 1px solid var(--input-border); border-radius: var(--r-pill); background: var(--surface); color: var(--ink); font: 500 13px var(--font-sans); cursor: pointer; }
 .mp-follow:hover { background: var(--ground); }
 .mp-follow[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+.so-code { font: 700 40px/1.2 var(--font-mono); letter-spacing: .08em; text-align: center; padding: 12px; border: 1px dashed var(--line); border-radius: 12px; background: var(--ground); }
+.so-count { text-align: center; font: 600 16px var(--font-mono); }
+.so-count.done { color: var(--danger); }
+.so-recent { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.so-recent li { display: flex; justify-content: space-between; gap: 8px; }
+.dl-dot.so-dot { background: transparent; border: 2px dashed var(--muted); }

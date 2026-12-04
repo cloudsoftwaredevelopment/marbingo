@@ -5,6 +5,8 @@ const { authenticate } = require('../middleware/auth');
 const { fail, wrap, publicUser, EMAIL_RE } = require('../lib/http');
 const { imageUpload, saveImage, TYPE_MSG } = require('../lib/upload');
 const { tokens } = require('./auth');
+const S = require('../lib/session');
+const { hub } = require('../lib/liveHub');
 
 router.use(authenticate);
 
@@ -43,6 +45,13 @@ router.post('/photo', imageUpload.single('photo'), wrap(async (req, res) => {
   res.json({ user: publicUser(user) });
 }));
 
+// The agent's tablet was just signed out by the token bump: put it in the device log (never blocks the change).
+async function logRevoked(agentId, reason) {
+  try {
+    if (await S.recordRevoked(prisma, agentId, reason)) hub.publish('device', { agentId });
+  } catch (e) { console.error('sign-out log failed', e); }
+}
+
 router.put('/password', wrap(async (req, res) => {
   const current = String(req.body.current || '');
   const next = String(req.body.next || '');
@@ -55,6 +64,7 @@ router.put('/password', wrap(async (req, res) => {
     where: { id: req.user.id },
     data: { passwordHash: await bcrypt.hash(next, 10), tokenVersion: { increment: 1 } }
   });
+  if (user.role === 'AGENT') await logRevoked(user.id, 'password_changed');
   res.json({ ok: true, ...tokens(user) });
 }));
 

@@ -5,6 +5,8 @@ const { fail, wrap } = require('../lib/http');
 const { parseIso, startOfDay } = require('../lib/periods');
 const T = require('../lib/tracking');
 const D = require('../lib/deviceEvents');
+const S = require('../lib/session');
+const C = require('../lib/signOutCode');
 const { matchTrack } = require('../lib/osrm');
 const { hub, buildPointsPayload, createStreamHandler } = require('../lib/liveHub');
 const { recomputeAgentDay } = require('../lib/stopRecompute');
@@ -20,6 +22,23 @@ const uploaders = requireRole('AGENT', 'MANAGER');
 const manager = requireRole('MANAGER');
 
 const userRef = (u) => ({ id: u.id, firstName: u.firstName, lastName: u.lastName });
+
+// id → { id, firstName, lastName } for the given user ids (managers named in the device log).
+async function userNames(ids) {
+  const list = [...new Set(ids.filter(Number.isInteger))];
+  if (!list.length) return new Map();
+  const users = await prisma.user.findMany({ where: { id: { in: list } }, select: { id: true, firstName: true, lastName: true } });
+  return new Map(users.map((u) => [u.id, userRef(u)]));
+}
+
+// Adds the agent's last session event to a window's events when it is older than the window, so an open
+// sign-out keeps its gap. Mutates `events`.
+function withSessionEvent(events, ev) {
+  if (!ev) return events;
+  const t = new Date(ev.at).getTime();
+  if (!events.some((e) => e.type === ev.type && new Date(e.at).getTime() === t)) events.unshift(ev);
+  return events;
+}
 const dayStart = (day) => startOfDay(parseIso(day));
 const dayEnd = (day) => new Date(dayStart(day).getTime() + DAY_MS);
 const today = () => T.manilaParts(new Date()).day;
@@ -182,24 +201,31 @@ router.get('/live', manager, wrap(async (req, res) => {
   const now = new Date();
   const day = today();
   const out = [];
+  const issuerIds = new Set();
   for (const a of agents) {
     await ensureFresh(a.id, day);
     const where = { agentId: a.id, recordedAt: { gte: dayStart(day), lt: dayEnd(day) } };
-    const [last, points, stops, events] = await Promise.all([
+    const [last, points, stops, events, lastSession] = await Promise.all([
       prisma.locationPoint.findFirst({ where: { agentId: a.id }, orderBy: { recordedAt: 'desc' } }),
       prisma.locationPoint.findMany({
         where, orderBy: { recordedAt: 'asc' }, select: { recordedAt: true, lat: true, lng: true, accuracy: true },
       }),
       prisma.agentStop.findMany({ where: { agentId: a.id, day } }),
       prisma.deviceEvent.findMany({ where: { agentId: a.id, at: { gte: new Date(dayStart(day).getTime() - LOOKBACK_MS) } } }),
+      S.lastSessionEvent(prisma, a.id),
     ]);
+    withSessionEvent(events, lastSession); // a sign-out older than the look-back still holds until the next sign-in
     const log = D.dayLog(events, { day, schedule, now });
-    let status = 'off_duty';
-    if (last && now - last.recordedAt < 300000) status = 'tracking';
-    else if (T.inSchedule(now, schedule)) status = 'signal_lost';
+    const inHours = T.inSchedule(now, schedule);
+    let base = 'off_duty';
+    if (last && now - last.recordedAt < 300000) base = 'tracking';
+    else if (inHours) base = 'signal_lost';
+    const { status, session } = S.liveStatus(base, lastSession, last ? last.recordedAt : null, inHours);
+    if (session && session.issuedById) issuerIds.add(session.issuedById);
     out.push({
       agent: userRef(a),
       status,
+      session,
       last: last ? {
         recordedAt: last.recordedAt, lat: last.lat, lng: last.lng, accuracy: last.accuracy, speed: last.speed, battery: last.battery,
       } : null,
@@ -210,7 +236,62 @@ router.get('/live', manager, wrap(async (req, res) => {
       todayOfflineS: log.summary.offlineS,
     });
   }
+  const names = await userNames([...issuerIds]);
+  for (const row of out) if (row.session) row.session = { ...row.session, issuedBy: names.get(row.session.issuedById) || null };
   res.json(out);
+}));
+
+// ---- sign-out codes (managers) ---------------------------------------------
+// An agent signs out of the tablet app only with a code from a manager: docs/tracking-api.md "Sign-out codes".
+
+const HOUR_MS = 3600000;
+
+const codeRow = (c, now) => ({
+  id: c.id, agentId: c.agentId, issuedBy: c.issuedBy ? userRef(c.issuedBy) : null,
+  createdAt: c.createdAt, expiresAt: c.expiresAt, usedAt: c.usedAt, revokedAt: c.revokedAt,
+  attempts: c.attempts, status: C.codeStatus(c, now),
+});
+
+router.post('/agents/:id/sign-out-code', manager, wrap(async (req, res) => {
+  const agentId = Number(req.params.id);
+  const agent = Number.isInteger(agentId) && agentId > 0 ? await prisma.user.findUnique({ where: { id: agentId } }) : null;
+  if (!agent || agent.role !== 'AGENT' || !agent.active) return fail(res, 404, 'Agent not found.');
+  const now = new Date();
+  const code = C.generateCode();
+  const row = await prisma.$transaction(async (tx) => {
+    // One maker at a time per agent, so there is never more than one active code.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'signout:' + agentId}))`;
+    const recent = await tx.signOutCode.count({ where: { agentId, createdAt: { gt: new Date(now.getTime() - HOUR_MS) } } });
+    if (recent >= C.MAX_PER_HOUR) return null;
+    await tx.signOutCode.updateMany({ where: { agentId, usedAt: null, revokedAt: null }, data: { revokedAt: now } });
+    return tx.signOutCode.create({
+      data: { agentId, issuedById: req.user.id, codeHash: C.hashCode(code, agentId), expiresAt: new Date(now.getTime() + C.TTL_MS) },
+    });
+  });
+  if (!row) return fail(res, 429, `At most ${C.MAX_PER_HOUR} codes an hour for one agent. Try again later.`);
+  res.status(201).json({ id: row.id, code, expiresAt: row.expiresAt, agent: userRef(agent) });
+}));
+
+router.get('/sign-out-codes', manager, wrap(async (req, res) => {
+  const agentId = Number(req.query.agentId);
+  if (!Number.isInteger(agentId) || agentId < 1) return fail(res, 400, 'Choose an agent.', { agentId: 'Choose an agent.' });
+  const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+  const rows = await prisma.signOutCode.findMany({
+    where: { agentId }, orderBy: { createdAt: 'desc' }, take: limit,
+    include: { issuedBy: { select: { id: true, firstName: true, lastName: true } } },
+  });
+  const now = new Date();
+  res.json(rows.map((c) => codeRow(c, now)));
+}));
+
+router.delete('/sign-out-codes/:id', manager, wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return fail(res, 404, 'Code not found.');
+  const now = new Date();
+  await prisma.signOutCode.updateMany({ where: { id, usedAt: null, revokedAt: null }, data: { revokedAt: now } });
+  const c = await prisma.signOutCode.findUnique({ where: { id }, include: { issuedBy: { select: { id: true, firstName: true, lastName: true } } } });
+  if (!c) return fail(res, 404, 'Code not found.');
+  res.json(codeRow(c, now));
 }));
 
 // ---- device log ------------------------------------------------------------
@@ -225,15 +306,26 @@ router.get('/device-log', manager, wrap(async (req, res) => {
   const day = req.query.date ? String(req.query.date) : today();
   if (parseIso(day) === null) return fail(res, 400, 'Date must be YYYY-MM-DD.', { date: 'Date must be YYYY-MM-DD.' });
   const schedule = await T.readSchedule(prisma);
-  const events = await prisma.deviceEvent.findMany({
-    where: { agentId, at: { gte: new Date(dayStart(day).getTime() - LOOKBACK_MS), lt: dayEnd(day) } },
-    orderBy: { at: 'asc' }, select: { type: true, at: true, detail: true },
-  });
+  const from = new Date(dayStart(day).getTime() - LOOKBACK_MS);
+  const [events, before] = await Promise.all([
+    prisma.deviceEvent.findMany({
+      where: { agentId, at: { gte: from, lt: dayEnd(day) } },
+      orderBy: { at: 'asc' }, select: { type: true, at: true, detail: true },
+    }),
+    S.lastSessionEvent(prisma, agentId, from), // a sign-out from before the look-back may still be open
+  ]);
+  withSessionEvent(events, before);
   const win = D.workWindow(day, schedule);
+  const log = D.dayLog(events, { day, schedule, now: new Date() });
+  const ids = log.gaps.filter((g) => g.kind === 'session' && g.detail && Number.isInteger(g.detail.issuedById)).map((g) => g.detail.issuedById);
+  const names = await userNames(ids);
+  for (const g of log.gaps) {
+    if (g.kind === 'session' && g.detail) g.detail = { ...g.detail, issuedBy: names.get(g.detail.issuedById) || null };
+  }
   res.json({
     agentId, date: day,
     workStart: win ? new Date(win[0]) : null, workEnd: win ? new Date(win[1]) : null,
-    ...D.dayLog(events, { day, schedule, now: new Date() }),
+    ...log,
   });
 }));
 

@@ -17,6 +17,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 try { graph.tracking.ensureScheduled() } catch (_: Exception) { }
                 // Look for a newer app build too; a failure here must never fail the sync.
                 try { graph.update.check() } catch (_: Exception) { }
+                // The session report (device log "signed_in") if it hasn't reached the server yet.
+                try { graph.auth.reportSession() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
                 // Visit photos go last (largest uploads); a weak signal retries the worker with backoff.
                 val photos = graph.photoUploader.uploadPending()
                 // GPS points left behind when the tracking service stopped (end of hours) while offline.

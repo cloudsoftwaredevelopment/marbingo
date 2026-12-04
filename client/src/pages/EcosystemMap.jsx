@@ -4,6 +4,7 @@ import api, { apiError } from '../lib/api';
 import FilterPanel from './map/FilterPanel';
 import MapView from './map/MapView';
 import { Playback, Summary, Timeline, VisitsHere } from './map/Timeline';
+import SignOutCodeDialog from './map/SignOutCodeDialog';
 import DeviceLog, { DeviceAlerts } from './map/DeviceLog';
 import { appendPointsToTrack, mergeFetchedTrack, mergeLiveList, mergePointsIntoAgents, staleTracking } from './map/liveMerge';
 import { applyLabel } from './map/stopFold';
@@ -37,6 +38,7 @@ export default function EcosystemMap() {
   const [track, setTrack] = useState(null);
   const [stops, setStops] = useState([]);
   const [deviceLog, setDeviceLog] = useState(null);
+  const [codeFor, setCodeFor] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [toast, setToast] = useState('');
@@ -342,6 +344,11 @@ export default function EcosystemMap() {
           </div>
           {!single && <DeviceAlerts agents={agents} onPick={(id) => set({ agentId: String(id) })} />}
           {single && track && <Summary track={track} />}
+          {single && agent && (
+            <div className="mp-row">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCodeFor(agent)}>Sign-out code</button>
+            </div>
+          )}
           {single && <DeviceLog log={deviceLog} />}
           {single && track && <Playback track={track} onPos={setPlayPos} resetKey={[f.agentId, f.date, f.timeFrom, f.timeTo].join('|')} />}
           {single && <Timeline stops={stops} track={track} onFocus={doFocus} />}
@@ -367,6 +374,7 @@ export default function EcosystemMap() {
             onMoveRequest={toggleMove} onMoved={onMoved} focus={focus} fit={fit} play={single ? playPos : null} agentIndex={agentIndex} follow={follow && canFollow} onUserPan={onUserPan} onLabel={onLabel} />
         </div>
       </div>
+      {codeFor && <SignOutCodeDialog agent={codeFor} onClose={() => setCodeFor(null)} />}
     </div>
   );
 }
