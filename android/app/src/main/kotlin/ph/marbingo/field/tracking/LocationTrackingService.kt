@@ -49,7 +49,8 @@ import ph.marbingo.field.R
 import ph.marbingo.field.data.db.LocationPointEntity
 
 /**
- * Foreground service (type location) that records a fix every ~15 s while inside work hours and uploads them.
+ * Foreground service (type location) that records a fix every ~5 s while inside work hours; each one is
+ * uploaded as soon as it is recorded (see [UploadPump]).
  * It stops itself when hours end; the exact alarm in [TrackingAlarmReceiver] starts it again at the next start.
  */
 class LocationTrackingService : Service() {
@@ -58,6 +59,8 @@ class LocationTrackingService : Service() {
     private val graph by lazy { MarbingoApp.graph(this) }
     private var client: FusedLocationProviderClient? = null
     private var loop: Job? = null
+    private var pump: UploadPump? = null
+    private val wake by lazy { AndroidWakeHolder(this) }
     private var tracking = false
     private val monitor get() = graph.monitor
 
@@ -73,13 +76,22 @@ class LocationTrackingService : Service() {
         }
     }
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = recheck()
-        override fun onLost(network: Network) = recheck()
-        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = recheck()
+        @Volatile private var validated = false
+
+        override fun onAvailable(network: Network) { recheck(); pump?.networkBack() }
+        override fun onLost(network: Network) { validated = false; recheck() }
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            recheck()
+            // Captive portals and handovers: "available" comes before the internet actually works.
+            val ok = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            if (ok && !validated) pump?.networkBack()
+            validated = ok
+        }
     }
     private var watching = false
 
     private val callback = object : LocationCallback() {
+        // record() stores each fix and kicks the pump, which keeps the CPU up until it is sent.
         override fun onLocationResult(result: LocationResult) { result.locations.forEach(::record) }
     }
 
@@ -115,18 +127,24 @@ class LocationTrackingService : Service() {
     private fun startTracking() {
         val c = LocationServices.getFusedLocationProviderClient(this)
         client = c
-        val request = LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, FIX_INTERVAL_MS)
-            .setMinUpdateDistanceMeters(MIN_DISTANCE_M)
-            .setMaxUpdateDelayMillis(MAX_DELAY_MS) // lets the OS batch fixes to save battery
-            .build()
         try {
-            c.requestLocationUpdates(request, callback, Looper.getMainLooper())
+            c.requestLocationUpdates(trackingLocationRequest(), callback, Looper.getMainLooper())
             tracking = true
         } catch (e: SecurityException) {
             scope.launch { graph.db.trackingMeta().saveError("Location permission is missing.") }
             stopSelf()
             return
         }
+        val p = UploadPump(
+            scope,
+            upload = { graph.uploader.uploadPending() },
+            sessionGone = { graph.tokenStore.refreshToken.isNullOrBlank() },
+            onSessionLost = { stopSelf() }, // session cleared: same as the sync engine, the UI asks for sign-in
+            wake = wake,
+        )
+        p.start()
+        p.kick() // send whatever was queued before the service started
+        pump = p
         loop = scope.launch {
             monitor.onServiceStart()
             runLoop()
@@ -156,9 +174,8 @@ class LocationTrackingService : Service() {
         try { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(networkCallback) } catch (_: Exception) { }
     }
 
-    /** Every 30 s: end of hours? heartbeat fix while standing still? upload every ~2 min. */
+    /** Every 30 s: end of hours? heartbeat fix while standing still? points stuck in the outbox? */
     private suspend fun runLoop() {
-        var lastUploadTry = 0L
         while (scope.isActive) {
             delay(LOOP_MS)
             val now = System.currentTimeMillis()
@@ -167,16 +184,11 @@ class LocationTrackingService : Service() {
             if (!signedIn || !meta.schedule().isInHours(now)) { stopSelf(); return }
             monitor.onHeartbeat()
 
-            // With a 25 m minimum distance a stationary agent produces no fixes; ask for one so the map doesn't show "signal lost" during a long visit.
+            // With a 5 m minimum distance a stationary agent produces no fixes; ask for one so the map doesn't show "signal lost" during a long visit.
             if (now - (meta?.lastFixAt ?: 0L) > HEARTBEAT_MS) requestOneFix()
 
-            if (now - lastUploadTry >= UPLOAD_EVERY_MS) {
-                lastUploadTry = now
-                val outcome = graph.uploader.uploadPending()
-                if (outcome is LocationUploader.Outcome.AuthFailed && graph.tokenStore.refreshToken.isNullOrBlank()) {
-                    stopSelf(); return // session cleared: same as the sync engine, the UI asks for sign-in
-                }
-            }
+            // Safety net: normally every fix kicks the pump itself.
+            if (graph.db.locationPoints().pendingCountNow() > 0) pump?.kick()
         }
     }
 
@@ -185,7 +197,8 @@ class LocationTrackingService : Service() {
         val c = client ?: return
         try {
             val req = CurrentLocationRequest.Builder()
-                .setPriority(Priority.PRIORITY_BALANCED_POWER_ACCURACY)
+                .setPriority(Priority.PRIORITY_HIGH_ACCURACY)
+                .setMaxUpdateAgeMillis(15_000) // reuse the GPS fix the request above already has
                 .setDurationMillis(20_000)
                 .build()
             c.getCurrentLocation(req, null).addOnSuccessListener { it?.let(::record) }
@@ -207,8 +220,9 @@ class LocationTrackingService : Service() {
                 bearing = if (loc.hasBearing()) loc.bearing.toDouble() else null,
                 battery = battery,
             )
-            graph.db.locationPoints().insert(point)
+            val rowId = graph.db.locationPoints().insert(point)
             graph.db.trackingMeta().saveLastFix(minOf(loc.time, System.currentTimeMillis()))
+            if (rowId >= 0) pump?.kick() // -1 = duplicate recordedAt, nothing new to send
         }
     }
 
@@ -225,7 +239,8 @@ class LocationTrackingService : Service() {
         loop?.cancel()
         try { client?.removeLocationUpdates(callback) } catch (_: Exception) { }
         unwatchDevice()
-        scope.cancel()
+        scope.cancel() // also ends the upload pump
+        wake.release()
         val wasTracking = tracking
         running.value = false
         // Final upload outlives this service.
@@ -272,13 +287,12 @@ class LocationTrackingService : Service() {
     companion object {
         const val CHANNEL_ID = "location_sharing"
         const val NOTIFICATION_ID = 4101
-        const val FIX_INTERVAL_MS = 15_000L
-        const val MIN_DISTANCE_M = 25f
-        const val MAX_DELAY_MS = 60_000L
+        const val FIX_INTERVAL_MS = 5_000L
+        const val MIN_UPDATE_INTERVAL_MS = 2_000L
+        const val MIN_DISTANCE_M = 5f
         const val MAX_ACCURACY_M = 500f
         private const val LOOP_MS = 30_000L
-        private const val UPLOAD_EVERY_MS = 2 * 60_000L
-        private const val HEARTBEAT_MS = 3 * 60_000L
+        private const val HEARTBEAT_MS = 60_000L
 
         fun notificationText(schedule: TrackingSchedule) = "Sharing location during work hours (${schedule.hoursLabel()})"
 
@@ -286,3 +300,12 @@ class LocationTrackingService : Service() {
         val isRunning: StateFlow<Boolean> get() = running
     }
 }
+
+/** Pure so a test can pin the settings: GPS fix every ~5 s, never batched, never held back waiting for accuracy. */
+internal fun trackingLocationRequest(): LocationRequest =
+    LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, LocationTrackingService.FIX_INTERVAL_MS)
+        .setMinUpdateIntervalMillis(LocationTrackingService.MIN_UPDATE_INTERVAL_MS)
+        .setMinUpdateDistanceMeters(LocationTrackingService.MIN_DISTANCE_M)
+        .setMaxUpdateDelayMillis(0L)
+        .setWaitForAccurateLocation(false)
+        .build()

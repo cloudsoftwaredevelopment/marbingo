@@ -106,8 +106,6 @@ class SettingsViewModel(private val deps: UiDeps) : ViewModel() {
         }
     }
 
-    fun syncNow() = deps.sync.syncNow()
-
     fun signOut() {
         if (_busy.value) return
         _busy.value = true
@@ -248,8 +246,12 @@ fun SettingsScreen(vm: SettingsViewModel, nav: NavController) {
                 t.lastError?.takeIf { t.inHoursNow }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Mb.Danger) }
             }
 
-            ScreenTitle("Sync")
-            SyncCard(sync, onSync = vm::syncNow)
+            ScreenTitle("Sync status")
+            SyncCard(sync)
+            Text(
+                "Syncs by itself. To retry now, pull down on Home.",
+                style = MaterialTheme.typography.bodySmall, color = Mb.Muted,
+            )
 
             ScreenTitle("About")
             MbCard(Modifier.fillMaxWidth()) {

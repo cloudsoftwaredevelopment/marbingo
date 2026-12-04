@@ -89,6 +89,11 @@ interface SyncRepository {
     val status: Flow<SyncStatus>
     /** Enqueue an immediate one-off sync (WorkManager). */
     fun syncNow()
+    /**
+     * The app came to the foreground: sync, unless signed out or one ran in the last minute
+     * (so rotation and cold start don't fire twice).
+     */
+    fun syncOnResume()
 }
 
 interface PrinterRepository {

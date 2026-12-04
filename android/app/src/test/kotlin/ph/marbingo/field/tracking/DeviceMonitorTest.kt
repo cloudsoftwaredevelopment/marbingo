@@ -144,4 +144,21 @@ class DeviceMonitorTest {
         monitor.onServiceStart()
         assertEquals(emptyList<Pair<String, Long>>(), events())
     }
+
+    @Test fun onFixSkipsTheWriteUnlessMockChangedOrThirtySecondsPassed() = runBlocking {
+        var writes = 0
+        val counting = object : MonitorStore {
+            override fun read() = store.read()
+            override fun write(s: MonitorState) { writes++; store.write(s) }
+            override fun clear() = store.clear()
+        }
+        val m = DeviceMonitor(db, probe, counting)
+        m.onFix(mock = false); assertEquals(1, writes)
+        advance(5_000); m.onFix(mock = false); assertEquals(1, writes)
+        advance(20_000); m.onFix(mock = false); assertEquals(1, writes)
+        advance(5_000); m.onFix(mock = true); assertEquals(2, writes) // state change: written at once
+        assertEquals(listOf("mock_on" to snap.wallMs), events())
+        advance(5_000); m.onFix(mock = true); assertEquals(2, writes)
+        advance(30_000); m.onFix(mock = true); assertEquals(3, writes)
+    }
 }

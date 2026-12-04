@@ -132,7 +132,8 @@ interface TrackingMetaDao {
     @Query("UPDATE tracking_meta SET consentAt = :at, consentSynced = :synced WHERE id = 1")
     suspend fun updateConsent(at: Long?, synced: Boolean)
     @Query("UPDATE tracking_meta SET consentSynced = 1 WHERE id = 1") suspend fun markConsentSynced()
-    @Query("UPDATE tracking_meta SET lastFixAt = :at WHERE id = 1") suspend fun updateLastFix(at: Long)
+    // MAX: fixes can be saved out of order (batched or a late one-shot fix); the newest time must win.
+    @Query("UPDATE tracking_meta SET lastFixAt = MAX(COALESCE(lastFixAt, 0), :at) WHERE id = 1") suspend fun updateLastFix(at: Long)
     @Query("UPDATE tracking_meta SET lastUploadAt = :at, lastError = NULL WHERE id = 1") suspend fun updateLastUpload(at: Long)
     @Query("UPDATE tracking_meta SET lastError = :error WHERE id = 1") suspend fun updateError(error: String?)
 

@@ -55,6 +55,7 @@ class DeviceMonitor(
     private val store: MonitorStore,
 ) {
     private val lock = Mutex()
+    private var lastFixWriteAt = 0L
 
     /** The tracking service (re)started: work out what happened while it wasn't running, then record the states. */
     suspend fun onServiceStart() = lock.withLock {
@@ -115,6 +116,9 @@ class DeviceMonitor(
         val prev = store.read()
         val snap = probe.snapshot()
         val bad = if (mock) prev.bad + MOCK else prev.bad - MOCK
+        // Fixes come every ~5 s: don't commit to SharedPreferences each time. The 30 s loop heartbeat still writes.
+        if (bad == prev.bad && snap.wallMs - lastFixWriteAt in 0 until FIX_WRITE_GAP_MS) return@withLock
+        lastFixWriteAt = snap.wallMs
         save(diff(prev.bad, bad, snap.wallMs))
         store.write(beat(prev, snap).copy(bad = bad))
     }
@@ -144,6 +148,7 @@ class DeviceMonitor(
     companion object {
         /** A heartbeat older than this when the service restarts on the same boot means it was killed. */
         const val APP_GAP_MS = 3L * 60 * 1000
+        private const val FIX_WRITE_GAP_MS = 30_000L
         const val CLOCK_JUMP_MS = 2L * 60 * 1000
         private const val MOCK = "mock"
 
