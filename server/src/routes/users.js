@@ -1,4 +1,6 @@
 const router = require('express').Router();
+const S = require('../lib/session');
+const { hub } = require('../lib/liveHub');
 const bcrypt = require('bcryptjs');
 const prisma = require('../db');
 const { authenticate, requireRole } = require('../middleware/auth');
@@ -82,8 +84,15 @@ router.put('/:id', wrap(async (req, res) => {
     if (data.role && data.role !== 'MANAGER') return fail(res, 400, 'You cannot change your own role.');
   }
   // A password reset or deactivation revokes the user's existing sessions.
+  const revoked = !!(data.passwordHash || (data.active === false && target.active));
   if (data.passwordHash || data.active === false) data.tokenVersion = { increment: 1 };
   const user = await prisma.user.update({ where: { id }, data });
+  // That signed the agent's tablet out: put it in the device log (never blocks the change).
+  if (revoked && target.role === 'AGENT') {
+    try {
+      if (await S.recordRevoked(prisma, id, data.active === false ? 'deactivated' : 'password_reset')) hub.publish('device', { agentId: id });
+    } catch (e) { console.error('sign-out log failed', e); }
+  }
   res.json({ user: publicUser(user) });
 }));
 

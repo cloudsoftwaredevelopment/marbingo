@@ -50,16 +50,17 @@ The tablet records **state changes** during work hours and uploads them like poi
 | `signal` | `no_signal` / `signal_back` | No internet with data on; gaps < 2 min are ignored |
 | `battery` | `battery_restricted` / `battery_ok` | Android battery optimisation is not disabled for the app (it may pause tracking). Warning only: location is still recorded, so it counts as neither No location nor Offline; it ranks last in the live alerts |
 | `clock` | `auto_time_off` / `auto_time_on` | Automatic date/time turned off |
+| `session` | `signed_out` / `signed_in` | **Server-made** (see "Sessions"). The agent's tablet session ended: a manager's sign-out code, or the server revoked the tokens. Ranks first in the live alerts |
 
-One-off events: `clock_changed` (`detail.shiftMs`, the clock was set by hand) and `clock_skew` (server-made, see below).
-"No location" time = union of `power`, `app`, `mock`, `gps`, `permission`. "Offline" time = union of `data`, `airplane`, `signal` (GPS is still recorded then).
+One-off events: `clock_changed` (`detail.shiftMs`, the clock was set by hand), `clock_skew` (server-made, see below) and `session_reset` (server-made, see "Sessions").
+"No location" time = union of `session`, `power`, `app`, `mock`, `gps`, `permission`. "Offline" time = union of `data`, `airplane`, `signal` (GPS is still recorded then).
 
 `POST /api/tracking/events` (AGENT, MANAGER; consent required like points)
 ```jsonc
 { "events": [ { "type": "power_off", "at": "…", "detail": { "battery": 64, "estimated": true } } ],   // at most 500
   "sentAt": "…" }   // device clock at send time
 ```
-→ `{ accepted, duplicates, rejected }`. Rejected: unknown type, bad time, > 10 min in the future, > 30 days old. Duplicates: same agent + type + `at`. `detail` keeps only `battery`, `estimated`, `shiftMs`. When `sentAt` differs from the server clock by ≥ 5 min the server stores a `clock_skew` event (`detail.shiftMs`, device ahead > 0), at most once an hour.
+→ `{ accepted, duplicates, rejected }`. Rejected: unknown type, a server-made type (`clock_skew`, `signed_out`, `signed_in`, `session_reset`), bad time, > 10 min in the future, > 30 days old. Duplicates: same agent + type + `at`. `detail` keeps only `battery`, `estimated`, `shiftMs`. When `sentAt` differs from the server clock by ≥ 5 min the server stores a `clock_skew` event (`detail.shiftMs`, device ahead > 0), at most once an hour.
 
 `GET /api/tracking/device-log?agentId=4&date=YYYY-MM-DD` (MANAGER)
 ```jsonc
@@ -69,19 +70,50 @@ One-off events: `clock_changed` (`detail.shiftMs`, the clock was set by hand) an
   "instants": [ { "type": "clock_changed", "at": "…", "detail": { "shiftMs": -3600000 } } ],
   "summary": { "noLocationS": 8580, "offlineS": 2400, "byKind": { "power": 8580, "data": 2400 } } }
 ```
+For a `session` gap the server adds `detail.issuedBy` (`{ id, firstName, lastName }` of the manager who made the code, or null). A sign-out from before the 7-day look-back still counts until the next sign-in.
 Device events are purged with the points after 365 days. Logic: `server/src/lib/deviceEvents.js` (pure, tested).
+
+## Sessions
+
+Only the server writes these (`server/src/lib/session.js`, pure parts tested). The tablet app (0.12+) sends `installId` (a random id kept until the app's data is cleared or it is uninstalled) and `deviceId` (SHA-256 of Android's `ANDROID_ID`, which survives a reinstall and changes on a factory reset) with `POST /api/auth/login`. Web logins send neither and are never logged.
+
+| event | written when | `detail` |
+|---|---|---|
+| `signed_in` | An AGENT signs in on a tablet (the login carries an `installId`) | `{ installId, deviceId }` |
+| `session_reset` | Same moment, when the agent's last session event is a `signed_in` from **another** install, i.e. the agent got back to the sign-in screen without a sign-out code | `{ reason: "data_cleared" }` (same device: app data cleared or reinstalled) or `{ reason: "other_tablet" }` (another or factory-reset tablet). The same install signing in again (tokens unused for 7+ days, a sign-in that didn't finish) is not a reset. |
+| `signed_out` | A valid sign-out code was used | `{ reason: "code", codeId, issuedById, installId?, discarded? }` (`discarded`: `{ orders?, visits?, points?, other? }` unsent items the agent chose to delete) |
+| `signed_out` | The server revoked an agent's tokens while a tablet session (0.12+) was open | `{ reason: "password_changed" }` (the agent changed it on the web), `"password_reset"` (a manager set a new one) or `"deactivated"` |
+
+## Sign-out codes
+
+An AGENT can only sign out of the tablet app with a one-time code from a manager (MANAGER accounts sign out freely). Logic: `server/src/lib/signOutCode.js` (pure, tested).
+- 6 random digits, valid 30 minutes, single use, bound to the agent. Only an HMAC of it is stored (`sign_out_codes.code_hash`, keyed from `JWT_SECRET`).
+- One active code per agent: making a new one revokes the old one. At most 10 per agent per hour (`429`).
+- 5 wrong tries lock the code (the manager makes a new one). A code stops working if the manager who made it is no longer an active MANAGER.
+- Checked online only: the server owns the clock, expiry and the tries, so the tablet's clock doesn't matter.
+
+`POST /api/tracking/agents/:id/sign-out-code` (MANAGER) → `201 { id, code: "482913", expiresAt, agent }`. The code is shown once; `404` if the user isn't an active AGENT.
+`GET /api/tracking/sign-out-codes?agentId=4&limit=10` (MANAGER) → `[ { id, agentId, issuedBy, createdAt, expiresAt, usedAt, revokedAt, attempts, status } ]`, newest first, `status` = `active | used | locked | revoked | expired`. Never returns the code.
+`DELETE /api/tracking/sign-out-codes/:id` (MANAGER) revokes an unused code → the row.
+
+`POST /api/auth/sign-out` (any signed-in user) `{ code: "482 913", installId, deviceId, discarded? }`
+- AGENT: `200 { ok: true, signedOutAt }` writes `signed_out` and pushes `device` on the live stream. Errors: `400` (not 6 digits), `403 { error, reason: "wrong", remaining }`, `403 { reason: "locked" }`, `403 { reason: "no_code" }` (none active, expired, revoked or used). The same code sent again within 2 min of its use returns `200` (the tablet missed the answer) without a second event.
+- Other roles: `200` and nothing is written.
+- The tablet keeps its tokens and data until it gets the `200`; tokens are not revoked server-side.
 
 ## Live
 
 `GET /api/tracking/live` (MANAGER) returns every active AGENT:
 ```jsonc
 [ { "agent": { "id": 4, "firstName": "Ramon", "lastName": "Dela Cruz" },
-    "status": "tracking",          // tracking (last point < 5 min) | signal_lost (in work hours, stale) | off_duty
+    "status": "tracking",          // tracking (last point < 5 min) | signal_lost (in work hours, stale) | signed_out | off_duty
+    "session": { "signedOutAt", "reason", "issuedById", "issuedBy": { "id", "firstName", "lastName" } | null, "discarded" } | null,
     "last": { "recordedAt", "lat", "lng", "accuracy", "speed", "battery" } | null,
     "todayStops": 4, "todayDistanceM": 18250,
     "alert": { "kind": "data", "since": "…", "detail": null } | null,   // most serious open device-log gap (not signal), in work hours
     "todayNoLocationS": 0, "todayOfflineS": 600 } ]
 ```
+`session` is set while the agent's last session event is a `signed_out` (any age). During work hours the status is then `signed_out`, even with points from the last 5 minutes (the final upload), unless a point was recorded more than 2 min after the sign-out (another session is still tracking).
 The web map reloads it on every stream `ready`, and also polls it every 60 s while the stream is connected (30 s otherwise).
 
 ## Live stream
@@ -102,7 +134,7 @@ data: {"agentId":4,"points":[{"t":"…","lat":9.3105,"lng":123.307,"accuracy":8.
 |---|---|---|
 | `ready` | `{ serverTime }` | Right after connecting. Clients reload `/live` (and the selected track) on every `ready`, which covers anything missed while disconnected. |
 | `points` | `{ agentId, points: [{ t, lat, lng, accuracy, speed, battery }], more, serverTime }` | An AGENT's upload stored new points. Sorted by `t`, at most the newest 50; `more: true` means the upload stored more (refetch the track). The map shows an agent as tracking only when the newest `t` is under 5 min older than `serverTime` (not the viewer's clock). Clients dedupe by `t` and never move a marker back in time. |
-| `device` | `{ agentId }` | Device-log events were stored. Refetch `/live` for alerts. |
+| `device` | `{ agentId }` | Device-log events were stored, including the server-made session events (sign-in, sign-out, revoked tokens). Refetch `/live` for alerts and status. |
 | `stops` | `{ agentId, day, count }` | Stops for that agent-day were recomputed after new uploads (at most once a minute per agent-day). |
 | `auth` | `{ reason: "expired" \| "revoked" }` | The access token expired, or the user was deactivated, signed out everywhere or is no longer a MANAGER (checked every 60 s). The server then closes the stream: refresh the token and reconnect. |
 | `bye` | `{ reason: "replaced" \| "slow" }` | The same user opened a 6th stream (the oldest one is closed), or the client fell 256 KB behind. |
@@ -158,7 +190,7 @@ The customer JSON (see field-api.md) gains `lat`, `lng`, `locationSource` (`gps|
 
 ## Roles
 
-The map endpoints (`live`, `stream`, `track`, `stops`, `visits`, `device-log`) are MANAGER only. Upload (points, events) and consent are for AGENT (and MANAGER, for testing). Every other role gets 403.
+The map endpoints (`live`, `stream`, `track`, `stops`, `visits`, `device-log`) and the sign-out code endpoints are MANAGER only. Upload (points, events) and consent are for AGENT (and MANAGER, for testing). Every other role gets 403.
 
 ## Retention
 

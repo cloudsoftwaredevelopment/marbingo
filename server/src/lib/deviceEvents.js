@@ -21,17 +21,21 @@ const TYPES = {
   mock_on: ['mock', true], mock_off: ['mock', false],
   auto_time_off: ['clock', true], auto_time_on: ['clock', false],
   battery_restricted: ['battery', true], battery_ok: ['battery', false],
+  // Server-made (lib/session.js): the agent's tablet session ended / began.
+  signed_out: ['session', true], signed_in: ['session', false],
 };
 // One-off events, not part of a gap.
-const INSTANT = new Set(['clock_changed', 'clock_skew']);
+const INSTANT = new Set(['clock_changed', 'clock_skew', 'session_reset']);
+// Only the server writes these; a tablet sending one is rejected.
+const SERVER_MADE = new Set(['clock_skew', 'signed_out', 'signed_in', 'session_reset']);
 
 // No trustworthy location is being recorded during these.
-const NO_LOCATION = ['power', 'app', 'gps', 'permission', 'mock'];
+const NO_LOCATION = ['session', 'power', 'app', 'gps', 'permission', 'mock'];
 // Location is still recorded (and uploaded later) during these; the tablet just can't be reached.
 const OFFLINE = ['data', 'airplane', 'signal'];
 // Most serious first: what the live list shows when several are open.
 // 'battery' is only a warning (location is still recorded), so it is not in NO_LOCATION or OFFLINE.
-const ALERT_ORDER = ['power', 'app', 'mock', 'gps', 'permission', 'airplane', 'data', 'battery'];
+const ALERT_ORDER = ['session', 'power', 'app', 'mock', 'gps', 'permission', 'airplane', 'data', 'battery'];
 
 const isType = (t) => Object.prototype.hasOwnProperty.call(TYPES, t) || INSTANT.has(t);
 
@@ -52,7 +56,7 @@ function cleanDetail(raw) {
 // Returns { event } (normalised for storage) or { reason }.
 function validateEvent(raw, now = new Date()) {
   if (!raw || typeof raw !== 'object') return { reason: 'invalid' };
-  if (!isType(raw.type) || raw.type === 'clock_skew') return { reason: 'type' }; // clock_skew is server-made
+  if (!isType(raw.type) || SERVER_MADE.has(raw.type)) return { reason: 'type' };
   const at = new Date(raw.at);
   if (typeof raw.at !== 'string' || Number.isNaN(at.getTime())) return { reason: 'time' };
   const age = now.getTime() - at.getTime();
@@ -155,6 +159,6 @@ function currentAlert(events) {
 }
 
 module.exports = {
-  TYPES, INSTANT, NO_LOCATION, OFFLINE, SKEW_ALERT_MS,
+  TYPES, INSTANT, SERVER_MADE, NO_LOCATION, OFFLINE, ALERT_ORDER, SKEW_ALERT_MS,
   validateEvent, cleanDetail, clockSkew, buildGaps, workWindow, unionS, dayLog, currentAlert,
 };

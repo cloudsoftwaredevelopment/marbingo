@@ -4,6 +4,9 @@ const jwt = require('jsonwebtoken');
 const prisma = require('../db');
 const { authenticate } = require('../middleware/auth');
 const { fail, wrap, publicUser } = require('../lib/http');
+const C = require('../lib/signOutCode');
+const S = require('../lib/session');
+const { hub } = require('../lib/liveHub');
 
 function tokens(user) {
   return {
@@ -18,7 +21,83 @@ router.post('/login', wrap(async (req, res) => {
   const user = email ? await prisma.user.findUnique({ where: { email } }) : null;
   const ok = user && user.active && (await bcrypt.compare(password, user.passwordHash));
   if (!ok) return fail(res, 401, 'Email or password is incorrect.');
+  // The tablet app (0.12+) sends its install and device ids: log the sign-in (and a reset, see lib/session.js).
+  // A logging failure must never block the login.
+  const installId = S.cleanId(req.body.installId);
+  if (user.role === 'AGENT' && installId) {
+    try {
+      await S.recordSignIn(prisma, user.id, { installId, deviceId: S.cleanId(req.body.deviceId) });
+      hub.publish('device', { agentId: user.id });
+    } catch (e) { console.error('sign-in log failed', e); }
+  }
   res.json({ ...tokens(user), user: publicUser(user) });
+}));
+
+// ---- sign-out (tablet app) -------------------------------------------------
+// Agents need a one-time code from a manager (docs/tracking-api.md "Sign-out codes"). Errors are 403 with
+// { error, reason: 'wrong' | 'locked' | 'no_code', remaining? }; the tablet stays signed in.
+
+const REFUSE = {
+  no_code: 'No valid sign-out code. Ask your manager for a new one.',
+  locked: 'Too many wrong tries. Ask your manager for a new code.',
+};
+const refuse = (res, reason, remaining) => res.status(403).json(reason === 'wrong'
+  ? { error: `Wrong code. ${remaining} ${remaining === 1 ? 'try' : 'tries'} left.`, reason, remaining }
+  : { error: REFUSE[reason], reason });
+
+router.post('/sign-out', authenticate, wrap(async (req, res) => {
+  if (req.user.role !== 'AGENT') return res.json({ ok: true, signedOutAt: new Date() });
+  const agentId = req.user.id;
+  const code = C.normalizeInput(req.body.code);
+  if (!code) return fail(res, 400, 'Enter the 6-digit code from your manager.', { code: 'Enter the 6-digit code from your manager.' });
+  const now = new Date();
+
+  const latest = await prisma.signOutCode.findFirst({ where: { agentId }, orderBy: { createdAt: 'desc' } });
+  const status = latest ? C.codeStatus(latest, now) : null;
+  if (status !== 'active') {
+    // The tablet didn't get our answer and asks again: the code it used a moment ago still counts.
+    if (status === 'used' && now - latest.usedAt < C.RETRY_MS && C.codeMatches(latest.codeHash, code, agentId)) {
+      return res.json({ ok: true, signedOutAt: latest.usedAt });
+    }
+    return refuse(res, status === 'locked' ? 'locked' : 'no_code');
+  }
+
+  // Count the try before comparing, so parallel guesses can't get past the limit.
+  const counted = await prisma.signOutCode.updateMany({
+    where: { id: latest.id, usedAt: null, revokedAt: null, attempts: { lt: C.MAX_ATTEMPTS } },
+    data: { attempts: { increment: 1 } },
+  });
+  if (counted.count !== 1) return refuse(res, 'no_code');
+  const row = await prisma.signOutCode.findUnique({ where: { id: latest.id } });
+  if (!C.codeMatches(row.codeHash, code, agentId)) {
+    const remaining = C.MAX_ATTEMPTS - row.attempts;
+    if (remaining > 0) return refuse(res, 'wrong', remaining);
+    await prisma.signOutCode.updateMany({ where: { id: row.id, revokedAt: null }, data: { revokedAt: now } });
+    return refuse(res, 'locked');
+  }
+  // A code from someone who is no longer an active manager doesn't count.
+  const issuer = await prisma.user.findUnique({ where: { id: row.issuedById }, select: { active: true, role: true } });
+  if (!issuer || !issuer.active || issuer.role !== 'MANAGER') {
+    await prisma.signOutCode.updateMany({ where: { id: row.id, revokedAt: null }, data: { revokedAt: now } });
+    return refuse(res, 'no_code');
+  }
+
+  const installId = S.cleanId(req.body.installId);
+  const discarded = C.sanitizeDiscarded(req.body.discarded);
+  const used = await prisma.$transaction(async (tx) => {
+    const r = await tx.signOutCode.updateMany({ where: { id: row.id, usedAt: null, revokedAt: null }, data: { usedAt: now } });
+    if (r.count !== 1) return false;
+    await tx.deviceEvent.create({
+      data: {
+        agentId, type: 'signed_out', at: now,
+        detail: { reason: 'code', codeId: row.id, issuedById: row.issuedById, ...(installId ? { installId } : {}), ...(discarded ? { discarded } : {}) },
+      },
+    });
+    return true;
+  });
+  if (!used) return refuse(res, 'no_code');
+  res.json({ ok: true, signedOutAt: now });
+  try { hub.publish('device', { agentId }); } catch (e) { console.error('live publish failed', e); }
 }));
 
 router.post('/refresh', wrap(async (req, res) => {
