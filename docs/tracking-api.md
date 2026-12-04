@@ -11,7 +11,7 @@ The setting key is `tracking_schedule`. Its default is Mon–Sat 07:00–18:00, 
 ```
 - `GET /api/settings/tracking-schedule` (any authenticated user) → schedule
 - `PUT /api/settings/tracking-schedule` (MANAGER) → schedule. Validation: days are unique 1–7, times are HH:MM, and start must be before end.
-- Each PUT also appends `{ from, schedule }` to the setting `tracking_schedule_history` (JSON array, oldest first, seeded with the previous schedule from `1970-01-01`). Entries older than 31 days are pruned, except the one in force 31 days ago. `POST /points` judges each point by the schedule in force at its `recordedAt`, so points a tablet recorded offline before a change are still accepted. Other checks (live status) use the current schedule.
+- Each PUT also appends `{ from, schedule }` to the setting `tracking_schedule_history` (JSON array, oldest first, seeded with the previous schedule from `1970-01-01`). Entries older than 31 days are pruned, except the one in force 31 days ago. `POST /points` judges each point by the schedule in force at its `recordedAt`, so points a tablet recorded offline before a change are still accepted. For 24 h after a change a point may also match the previous hours (tablets keep the old hours until their next sync). Other checks (live status) use the current schedule.
 - `GET /api/sync/pull` also returns `trackingSchedule` and `trackingConsentAt` (the caller's).
 
 ## Consent
@@ -94,14 +94,14 @@ event: ready
 data: {"serverTime":"…"}
 
 event: points
-data: {"agentId":4,"points":[{"t":"…","lat":9.3105,"lng":123.307,"accuracy":8.5,"speed":1.2,"battery":82}],"more":false}
+data: {"agentId":4,"points":[{"t":"…","lat":9.3105,"lng":123.307,"accuracy":8.5,"speed":1.2,"battery":82}],"more":false,"serverTime":"…"}
 
 : ping
 ```
 | event | data | sent when |
 |---|---|---|
 | `ready` | `{ serverTime }` | Right after connecting. Clients reload `/live` (and the selected track) on every `ready`, which covers anything missed while disconnected. |
-| `points` | `{ agentId, points: [{ t, lat, lng, accuracy, speed, battery }], more }` | An AGENT's upload stored new points. Sorted by `t`, at most the newest 50; `more: true` means the upload stored more (refetch the track). Clients dedupe by `t` and never move a marker back in time. |
+| `points` | `{ agentId, points: [{ t, lat, lng, accuracy, speed, battery }], more, serverTime }` | An AGENT's upload stored new points. Sorted by `t`, at most the newest 50; `more: true` means the upload stored more (refetch the track). The map shows an agent as tracking only when the newest `t` is under 5 min older than `serverTime` (not the viewer's clock). Clients dedupe by `t` and never move a marker back in time. |
 | `device` | `{ agentId }` | Device-log events were stored. Refetch `/live` for alerts. |
 | `stops` | `{ agentId, day, count }` | Stops for that agent-day were recomputed after new uploads (at most once a minute per agent-day). |
 | `auth` | `{ reason: "expired" \| "revoked" }` | The access token expired, or the user was deactivated, signed out everywhere or is no longer a MANAGER (checked every 60 s). The server then closes the stream: refresh the token and reconnect. |

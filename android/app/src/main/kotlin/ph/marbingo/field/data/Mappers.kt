@@ -12,6 +12,10 @@ import java.time.OffsetDateTime
 /** Thrown with a message that is safe to show to the agent as-is. */
 class UserFacingException(message: String) : Exception(message)
 
+/** Signing in would delete [count] GPS points another account recorded and could not send: ask before going on. */
+class OtherAccountPointsException(val count: Int) :
+    Exception("The previous agent's location from this tablet hasn't been sent yet ($count points). Signing in with a different account deletes it. To keep it, sign in with that agent's account first.")
+
 object Iso {
     fun parse(s: String?): Long? {
         if (s.isNullOrBlank()) return null

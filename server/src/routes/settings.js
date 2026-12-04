@@ -43,10 +43,10 @@ router.put('/tracking-schedule', authenticate, requireRole('MANAGER'), wrap(asyn
   const r = validateSchedule(req.body || {});
   if (r.fields) return fail(res, 400, 'Check the highlighted fields.', r.fields);
   // History lets points a tablet recorded before this change (and uploads later) be judged by the old hours.
-  // One transaction, so the history and the current hours never disagree. The row lock taken by the first
-  // upsert serialises concurrent saves before the history is read.
+  // One transaction, so the history and the current hours never disagree. The advisory lock serialises
+  // concurrent saves before the history is read (a row lock can't: the row may not exist yet).
   await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT 1 FROM settings WHERE key = 'tracking_schedule' FOR UPDATE`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('tracking_schedule'))`;
     const previous = await readSchedule(tx);
     const hist = await tx.setting.findUnique({ where: { key: 'tracking_schedule_history' } });
     const history = appendHistory(hist ? parseHistory(hist.value) : [], previous, r.schedule);

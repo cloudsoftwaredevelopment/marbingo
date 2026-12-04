@@ -234,6 +234,11 @@ interface VisitDao {
             "(SELECT 1 FROM visit_photos p WHERE p.visitClientUuid = visits.clientUuid AND p.dropped = 0)"
     )
     suspend fun waitingCountNow(): Int
+    @Query(
+        "SELECT COUNT(*) FROM visits WHERE syncState IN ('QUEUED','ERROR') AND EXISTS " +
+            "(SELECT 1 FROM visit_photos p WHERE p.visitClientUuid = visits.clientUuid AND p.dropped = 0)"
+    )
+    fun waitingCount(): Flow<Int>
 
     @Insert suspend fun insertPhoto(p: VisitPhotoEntity)
     @Query("SELECT * FROM visit_photos WHERE visitClientUuid = :visit AND dropped = 0 ORDER BY takenAt, clientUuid")

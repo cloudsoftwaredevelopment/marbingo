@@ -26,8 +26,8 @@ class FakeAuth(initial: Session? = Sample.session, var refuseUnlessForced: Boole
     override val session: Flow<Session?> = sessionState
     var signInError: Exception? = null
     var forced: Boolean? = null
-    override suspend fun signIn(email: String, password: String): Session {
-        signInError?.let { throw it }
+    override suspend fun signIn(email: String, password: String, discardOtherAccountPoints: Boolean): Session {
+        signInError?.let { if (!(discardOtherAccountPoints && it is ph.marbingo.field.data.OtherAccountPointsException)) throw it }
         return Sample.session.also { sessionState.value = it }
     }
     override suspend fun signOut(force: Boolean): Boolean {

@@ -160,7 +160,8 @@ fun TrackingSetupScreen(vm: OnboardingViewModel, nav: NavController, forced: Boo
 
     // The battery step must never trap the agent: once they have tried it (some tablets refuse or have no such
     // screen), they may continue. Tracking runs without it; the office sees a "battery saver" warning instead.
-    var batteryTried by rememberSaveable { mutableStateOf(false) }
+    // Remembered on the device, so a tablet that can't grant it isn't asked again on every start.
+    var batteryTried by rememberSaveable { mutableStateOf(BatteryStep.tried(context)) }
     val canContinue = ui.canContinue || (batteryTried && ui.steps.filter { it.required && it.step != SetupStep.BATTERY }.all { it.done })
 
     fun done() { if (!nav.popBackStack()) nav.navigate(Routes.HOME) }
@@ -247,7 +248,7 @@ fun TrackingSetupScreen(vm: OnboardingViewModel, nav: NavController, forced: Boo
                                 Spacer(Modifier.height(10.dp))
                                 SecondaryButton(
                                     "Allow background activity",
-                                    { requestIgnoreBatteryOptimizations(context); batteryTried = true },
+                                    { requestIgnoreBatteryOptimizations(context); BatteryStep.markTried(context); batteryTried = true },
                                     Modifier.fillMaxWidth(), enabled = s.enabled,
                                 )
                                 if (ui.autoStart.isNotEmpty()) {
@@ -315,6 +316,14 @@ internal fun openAppSettings(context: Context) {
     val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     try { context.startActivity(intent) } catch (_: Exception) { }
+}
+
+/** Whether the agent has already tried the battery step on this tablet (it may have been refused). */
+internal object BatteryStep {
+    private const val KEY = "battery_step_tried"
+    private fun prefs(c: Context) = c.applicationContext.getSharedPreferences("marbingo_prefs", Context.MODE_PRIVATE)
+    fun tried(c: Context): Boolean = prefs(c).getBoolean(KEY, false)
+    fun markTried(c: Context) = prefs(c).edit().putBoolean(KEY, true).apply()
 }
 
 /** Opens the brand's auto-start screen (first that starts; no resolveActivity as package visibility hides other apps), else the app details page. */

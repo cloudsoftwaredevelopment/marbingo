@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ph.marbingo.field.data.OtherAccountPointsException
 import ph.marbingo.field.ui.*
 import ph.marbingo.field.ui.theme.Mb
 import ph.marbingo.field.ui.update.UpdateBannerHost
@@ -37,6 +38,8 @@ data class SignInState(
     val password: String = "",
     val loading: Boolean = false,
     val error: String? = null,
+    /** Set when signing in would delete another account's unsent GPS points: the screen asks first. */
+    val confirmDiscard: String? = null,
 ) {
     val canSubmit get() = email.isNotBlank() && password.isNotEmpty() && !loading
 }
@@ -49,16 +52,25 @@ class SignInViewModel(private val deps: UiDeps) : ViewModel() {
     fun setPassword(v: String) = _state.update { it.copy(password = v, error = null) }
 
     /** On success the session flow flips and FieldApp navigates to Home. */
-    fun submit() {
+    fun submit() = submit(discardOtherAccountPoints = false)
+
+    /** The agent confirmed: sign in and delete the other account's unsent GPS points. */
+    fun confirmDiscard() = submit(discardOtherAccountPoints = true)
+
+    fun dismissDiscard() = _state.update { it.copy(confirmDiscard = null) }
+
+    private fun submit(discardOtherAccountPoints: Boolean) {
         val s = _state.value
         if (!s.canSubmit) return
-        _state.update { it.copy(loading = true, error = null) }
+        _state.update { it.copy(loading = true, error = null, confirmDiscard = null) }
         viewModelScope.launch {
             try {
-                deps.auth.signIn(s.email.trim(), s.password)
+                deps.auth.signIn(s.email.trim(), s.password, discardOtherAccountPoints)
                 _state.update { it.copy(loading = false, password = "") }
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: OtherAccountPointsException) {
+                _state.update { it.copy(loading = false, confirmDiscard = e.message) }
             } catch (e: Exception) {
                 _state.update { it.copy(loading = false, error = e.message ?: "Sign-in failed. Check your connection and try again.") }
             }
@@ -110,5 +122,20 @@ fun SignInScreen(vm: SignInViewModel) {
                 color = Mb.Muted,
             )
         }
+    }
+
+    s.confirmDiscard?.let { text ->
+        AlertDialog(
+            onDismissRequest = vm::dismissDiscard,
+            containerColor = Mb.Surface,
+            title = { Text("Delete unsent location?") },
+            text = { Text(text) },
+            confirmButton = {
+                TextButton(onClick = vm::confirmDiscard, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Delete and sign in", color = Mb.Danger)
+                }
+            },
+            dismissButton = { TextButton(onClick = vm::dismissDiscard, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") } },
+        )
     }
 }

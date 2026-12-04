@@ -15,6 +15,7 @@ const DAY_MS = 86400000;
 const MAX_POINTS = 500;
 const LOOKBACK_MS = 7 * DAY_MS; // a gap may have opened before the day being read
 const RECOMPUTE_MS = 60000;
+const STARTED_AT = Date.now();
 const uploaders = requireRole('AGENT', 'MANAGER');
 const manager = requireRole('MANAGER');
 
@@ -82,9 +83,13 @@ async function ensureFresh(agentId, day) {
     if (last.recordedAt.getTime() > rec.latest && Date.now() - rec.at >= RECOMPUTE_MS) await recomputeDay(agentId, day);
     return;
   }
-  // Nothing recorded in this process (first read, or after a restart): rebuild once, so points backfilled into
-  // the middle of an older day while the server was down are not missed.
-  await recomputeDay(agentId, day);
+  // Nothing recorded in this process (first read, or after a restart). Rebuild when the stops are behind the
+  // points, or when points arrived shortly before this process started: their debounced recompute may have been
+  // lost in the restart (a backlog can fill the middle of an older day without moving its last point).
+  const stop = await prisma.agentStop.findFirst({ where: { agentId, day }, orderBy: { endedAt: 'desc' }, select: { endedAt: true, placeId: true } });
+  const late = await prisma.locationPoint.findFirst({ where: { ...where, receivedAt: { gte: new Date(STARTED_AT - 2 * RECOMPUTE_MS) } }, select: { id: true } });
+  if (!stop || last.recordedAt > stop.endedAt || stop.placeId === null || late) await recomputeDay(agentId, day);
+  else ran.set(key, { at: Date.now(), latest: last.recordedAt.getTime() });
 }
 
 async function freshenDays(days, agentId) {

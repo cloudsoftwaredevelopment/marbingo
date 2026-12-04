@@ -124,6 +124,8 @@ data class SyncStatus(
     val waitingPhotos: Int = 0,
     /** GPS points not uploaded yet. */
     val waitingLocation: Int = 0,
+    /** Store visits not synced yet. */
+    val waitingVisits: Int = 0,
 )
 
 /** A visit to a store with its photos (docs/visits-api.md). */

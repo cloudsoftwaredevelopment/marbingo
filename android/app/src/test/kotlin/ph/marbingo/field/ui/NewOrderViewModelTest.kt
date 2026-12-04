@@ -205,8 +205,10 @@ class NewOrderViewModelTest {
     @Test fun refusalTextMentionsLocationPoints() {
         assertEquals("3 location points haven't been sent yet. Sign out anyway and lose them?",
             SettingsViewModel.refusalText(SyncStatus(null, 0, 0, false, null, waitingLocation = 3)))
-        assertEquals("1 order hasn't synced yet. Sign out anyway and lose them?",
+        assertEquals("1 order hasn't synced yet, and 3 location points haven't been sent. Sign out anyway and lose them?",
             SettingsViewModel.refusalText(SyncStatus(null, 1, 0, false, null, waitingLocation = 3)))
+        assertEquals("2 store visits haven't synced yet, and 1 location point hasn't been sent. Sign out anyway and lose them?",
+            SettingsViewModel.refusalText(SyncStatus(null, 0, 0, false, null, waitingLocation = 1, waitingVisits = 2)))
     }
 
     @Test fun signOutWithoutPendingGoesStraightThrough() = runTest {
@@ -223,6 +225,22 @@ class NewOrderViewModelTest {
         vm.setEmail("a@b.c"); vm.setPassword("x")
         vm.submit()
         assertEquals("Wrong email or password", vm.state.value.error)
+        assertFalse(vm.state.value.loading)
+    }
+
+    @Test fun signInAsksBeforeDeletingAnotherAgentsPoints() = runTest {
+        val auth = FakeAuth(initial = null).also { it.signInError = ph.marbingo.field.data.OtherAccountPointsException(42) }
+        val vm = SignInViewModel(FakeDeps(auth = auth))
+        vm.setEmail("a@b.c"); vm.setPassword("x")
+        vm.submit()
+        assertTrue(vm.state.value.confirmDiscard!!.contains("42 points"))
+        assertEquals(null, vm.state.value.error)
+        vm.dismissDiscard()
+        assertEquals(null, vm.state.value.confirmDiscard)
+        vm.submit()
+        vm.confirmDiscard()
+        assertEquals(null, vm.state.value.confirmDiscard)
+        assertEquals(null, vm.state.value.error)
         assertFalse(vm.state.value.loading)
     }
 
