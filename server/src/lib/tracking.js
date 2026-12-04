@@ -196,6 +196,9 @@ function summarise(points, allStops) {
   const pts = points.filter(goodFix);
   const stops = allStops.filter((s) => s.kind !== 'traffic');
   const spans = stops.map((s) => [tMs({ t: s.startedAt }), tMs({ t: s.endedAt })]);
+  // In traffic the time is moving time, but the distance is only the net forward movement:
+  // summing 5 s steps there would add GPS jitter.
+  const jams = allStops.filter((s) => s.kind === 'traffic').map((s) => [tMs({ t: s.startedAt }), tMs({ t: s.endedAt })]);
   const inside = (t, [a, b]) => t >= a && t <= b;
   let distanceM = 0;
   let movingS = 0;
@@ -205,10 +208,18 @@ function summarise(points, allStops) {
     const dt = (tb - ta) / 1000;
     if (dt <= 0 || dt > MAX_GAP_S) continue;
     if (spans.some((sp) => inside(ta, sp) && inside(tb, sp))) continue;
+    if (jams.some((sp) => inside(ta, sp) && inside(tb, sp))) { movingS += dt; continue; }
     const d = haversine(a.lat, a.lng, b.lat, b.lng);
     if (d / dt > 50) continue; // GPS teleport
     distanceM += d;
     movingS += dt;
+  }
+  for (const [a, b] of jams) {
+    const inJam = pts.filter((p) => { const t = tMs(p); return t >= a && t <= b; });
+    if (inJam.length > 1) {
+      const f = inJam[0], l = inJam[inJam.length - 1];
+      distanceM += haversine(f.lat, f.lng, l.lat, l.lng);
+    }
   }
   const stoppedS = stops.reduce((n, s) => n + s.durationS, 0);
   const trafficS = allStops.reduce((n, s) => n + (s.kind === 'traffic' ? s.durationS : 0), 0);

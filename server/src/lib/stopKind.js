@@ -5,7 +5,9 @@
 const { haversine, tMs } = require('./tracking');
 
 const WINDOW_MS = 60000; // arrival / departure windows around the stop
-const EVIDENCE_MS = 5 * 60000; // a visit, photo, order or truck sale this close to the stop proves it real
+// A visit, photo, order or truck sale during the stop (± 90 s for clock and boundary slack) proves it real.
+// Not wider: a jam just after leaving a store must not borrow that store's order.
+const EVIDENCE_MS = 90000;
 const DRIVING_MPS = 4; // ≈ 14 km/h
 const HEADING_MPS = 3;
 const MOVE_MPS = 0.3;
@@ -216,7 +218,7 @@ function classifyStop(stop, dayPoints, ctx = {}) {
   return { kind, score, confidence, reasons, features };
 }
 
-// Whether any evidence time falls inside the stop ±5 min.
+// Whether any evidence time falls inside the stop ± 90 s.
 function evidenceFor(stop, times) {
   const a = tMs({ t: stop.startedAt }) - EVIDENCE_MS;
   const b = tMs({ t: stop.endedAt }) + EVIDENCE_MS;

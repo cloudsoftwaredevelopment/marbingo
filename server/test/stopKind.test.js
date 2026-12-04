@@ -130,14 +130,14 @@ test('placePrior: smoothing, cap and regular places', () => {
   assert.equal(K.placePrior({ trafficLabels: 0, realLabels: 0, distinctDays: 3 }).logit, -0.4);
 });
 
-test('evidenceFor uses the stop window ±5 min', () => {
+test('evidenceFor uses the stop window ± 90 s', () => {
   const s = { startedAt: new Date(Date.UTC(2026, 0, 1, 1, 0)), endedAt: new Date(Date.UTC(2026, 0, 1, 1, 10)) };
   const e = K.evidenceFor(s, {
-    visits: [new Date(Date.UTC(2026, 0, 1, 0, 56))],
-    orders: [new Date(Date.UTC(2026, 0, 1, 1, 16))],
-    photos: [], truckSales: [new Date(Date.UTC(2026, 0, 1, 1, 14, 59))],
+    visits: [new Date(Date.UTC(2026, 0, 1, 0, 58, 45))], // 75 s before
+    orders: [new Date(Date.UTC(2026, 0, 1, 1, 13))], // 3 min after: the next jam must not borrow it
+    photos: [new Date(Date.UTC(2026, 0, 1, 1, 5))], truckSales: [new Date(Date.UTC(2026, 0, 1, 0, 56))],
   });
-  assert.deepEqual(e, { visit: true, photo: false, order: false, truckSale: true });
+  assert.deepEqual(e, { visit: true, photo: true, order: false, truckSale: false });
 });
 
 test('matchLabels: largest overlap wins, near starts match, newer label wins', () => {

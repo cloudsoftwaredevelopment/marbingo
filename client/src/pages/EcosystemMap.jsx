@@ -256,6 +256,9 @@ export default function EcosystemMap() {
     api.post(`/tracking/stops/${stop.id}/label`, { kind: label })
       .then((r) => {
         setStops((prev) => prev.map((s) => (s.id === stop.id ? r.data : s)));
+        // The server rebuilt the whole agent-day, so every stop has a new id: reload now, not in 15 s.
+        clearTimeout(stopsTimer.current);
+        reloadStops();
         setToast(label === 'traffic' ? 'Marked as traffic.' : label === 'stop' ? 'Marked as a real stop.' : 'Correction removed.');
         setTimeout(() => setToast(''), 4000);
         if (x.agentId) {
@@ -268,7 +271,7 @@ export default function EcosystemMap() {
         setStops((prev) => prev.map((s) => (s.id === stop.id ? stop : s)));
         setError(apiError(e).message);
       });
-  }, []);
+  }, [reloadStops]);
 
   async function onMapClick(lat, lng) {
     const a = armed;

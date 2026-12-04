@@ -44,6 +44,30 @@ async function recountPlaces(db, ids) {
   }
 }
 
+// For a day without raw points: copy manager labels onto the stored stops without rebuilding them.
+async function applyLabelsInPlace(prisma, agentId, day, labels) {
+  const stops = await prisma.agentStop.findMany({ where: { agentId, day }, orderBy: { startedAt: 'asc' } });
+  const labelOf = K.matchLabels(stops, labels);
+  await prisma.$transaction(async (tx) => {
+    for (let i = 0; i < stops.length; i++) {
+      const s = stops[i];
+      const l = labelOf.get(i);
+      const real = s.customerId ? 'visit' : 'stop';
+      let data = null;
+      if (l && s.label !== l.kind) {
+        data = { label: l.kind, kind: l.kind === 'traffic' ? 'traffic' : real, trafficScore: l.kind === 'traffic' ? 100 : 0, confidence: 'high' };
+      } else if (!l && s.label) {
+        // Label cleared: the automatic guess can't be redone without points, so it falls back to a real stop.
+        data = { label: null, kind: real, trafficScore: 0 };
+      }
+      if (data) await tx.agentStop.update({ where: { id: s.id }, data });
+      if (l && s.placeId !== null && l.placeId !== s.placeId) await tx.stopLabel.update({ where: { id: l.id }, data: { placeId: s.placeId } });
+    }
+    await recountPlaces(tx, [...stops.map((s) => s.placeId), ...labels.map((l) => l.placeId)]);
+  });
+  return { count: stops.filter((s, i) => (labelOf.get(i) ? labelOf.get(i).kind !== 'traffic' : s.kind !== 'traffic')).length, total: stops.length, latest: 0 };
+}
+
 // Returns { count (stops that are not traffic), total, latest (ms of the last point, 0 if none) }.
 async function recomputeAgentDay(prisma, agentId, day) {
   const lo = dayStart(day);
@@ -63,6 +87,10 @@ async function recomputeAgentDay(prisma, agentId, day) {
     prisma.stopLabel.findMany({ where: { agentId, day } }),
     prisma.agentStop.findMany({ where: { agentId, day }, select: { placeId: true } }),
   ]);
+  // Raw points are purged after 365 days but stops are kept: never rebuild such a day from nothing.
+  // Labels are applied to the stored stops in place instead.
+  if (!points.length) return applyLabelsInPlace(prisma, agentId, day, labels);
+
   const times = {
     visits: visits.map((v) => v.startedAt), photos: photos.map((p) => p.takenAt),
     orders: orders.map((o) => o.orderedAt), truckSales: truckSales.map((s) => s.soldAt),
