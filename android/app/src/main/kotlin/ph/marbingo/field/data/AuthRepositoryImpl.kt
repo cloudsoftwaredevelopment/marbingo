@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import ph.marbingo.core.model.LoginRequest
 import ph.marbingo.core.net.ApiErrors
 import ph.marbingo.core.net.MarbingoApi
@@ -49,7 +50,7 @@ class AuthRepositoryImpl(
         return Session(u.id, "${u.firstName} ${u.lastName}".trim(), u.role, shop, tokens.shopMark ?: shop.take(2).uppercase())
     }
 
-    override suspend fun signIn(email: String, password: String): Session {
+    override suspend fun signIn(email: String, password: String, discardOtherAccountPoints: Boolean): Session {
         val resp = try {
             api.login(LoginRequest(email.trim(), password))
         } catch (e: HttpException) {
@@ -65,10 +66,14 @@ class AuthRepositoryImpl(
         // Another account's data is on this device: keep its unsent work safe, otherwise start clean.
         val owner = tokens.dataOwnerId
         if (owner != null && owner != resp.user.id) {
-            val waiting = withContext(Dispatchers.IO) { db.orders().waitingCountNow() + db.truck().waitingCountNow() + db.customers().dirtyCountNow() + db.visits().waitingCountNow() + db.visits().waitingPhotosNow() }
+            val waiting = withContext(Dispatchers.IO) { waitingNow(includeLocation = false) }
             if (waiting > 0) {
                 throw UserFacingException("Another account has orders on this device that haven't synced yet. Sign in with that account first.")
             }
+            // That account's session is gone (we're on the sign-in screen), so its GPS points can't be sent now.
+            // Don't block the tablet for the next agent, but never delete them without asking.
+            val points = withContext(Dispatchers.IO) { db.locationPoints().pendingCountNow() }
+            if (points > 0 && !discardOtherAccountPoints) throw OtherAccountPointsException(points)
             withContext(Dispatchers.IO) { db.clearAllTables() }
             try { hooks.onDataCleared() } catch (_: Exception) {}
         }
@@ -92,18 +97,32 @@ class AuthRepositoryImpl(
         return currentSession() ?: throw UserFacingException("Couldn't sign in. Try again.")
     }
 
+    /** Unsent work that clearAllTables() would destroy. */
+    private suspend fun waitingNow(includeLocation: Boolean = true): Int =
+        db.orders().waitingCountNow() + db.truck().waitingCountNow() + db.customers().dirtyCountNow() + db.visits().waitingCountNow() + db.visits().waitingPhotosNow() +
+            (if (includeLocation) db.locationPoints().pendingCountNow() else 0)
+
     override suspend fun signOut(force: Boolean): Boolean {
         if (!force) {
-            val waiting = withContext(Dispatchers.IO) { db.orders().waitingCountNow() + db.truck().waitingCountNow() + db.customers().dirtyCountNow() + db.visits().waitingCountNow() + db.visits().waitingPhotosNow() }
+            // Best-effort upload first (GPS points, device log), time-limited so a weak signal can't hang the button:
+            // only what is still unsent afterwards blocks the sign-out.
+            try { withTimeoutOrNull(UPLOAD_BEFORE_SIGN_OUT_MS) { hooks.beforeSignOut() } } catch (_: Exception) {}
+            val waiting = withContext(Dispatchers.IO) { waitingNow() }
             if (waiting > 0) return false
         }
         trigger.cancelAll()
-        try { hooks.beforeSignOut() } catch (_: Exception) {}
+        // Last chance for anything still queued, incl. fixes the tracking service took in the meantime (it stops in afterSignOut).
+        try { withTimeoutOrNull(FINAL_UPLOAD_MS) { hooks.beforeSignOut() } } catch (_: Exception) {}
         withContext(Dispatchers.IO) { db.clearAllTables() }
-            try { hooks.onDataCleared() } catch (_: Exception) {}
+        try { hooks.onDataCleared() } catch (_: Exception) {}
         tokens.dataOwnerId = null
         tokens.clear()
         try { hooks.afterSignOut() } catch (_: Exception) {}
         return true
+    }
+
+    private companion object {
+        const val UPLOAD_BEFORE_SIGN_OUT_MS = 30_000L
+        const val FINAL_UPLOAD_MS = 10_000L
     }
 }

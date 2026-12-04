@@ -19,7 +19,11 @@ function extendRoute(route, pts) {
   return out;
 }
 
-export function mergePointsIntoAgents(agents, agentId, points) {
+// Same limit as the server's live status (tracking = last point under 5 minutes old).
+export const LIVE_MS = 300000;
+
+// A backfilled (old) point updates the trail but must not flip the agent to 'tracking'.
+export function mergePointsIntoAgents(agents, agentId, points, now = Date.now()) {
   const i = agents.findIndex((a) => a.agent.id === agentId);
   if (i < 0) return { agents, known: false };
   const n = newestOf(points || []);
@@ -27,7 +31,7 @@ export function mergePointsIntoAgents(agents, agentId, points) {
   const a = agents[i];
   if (a.last?.recordedAt && ms(n.t) <= ms(a.last.recordedAt)) return { agents, known: true };
   const next = agents.slice();
-  next[i] = { ...a, last: { recordedAt: n.t, lat: n.lat, lng: n.lng, accuracy: n.accuracy, speed: n.speed, battery: n.battery }, status: 'tracking' };
+  next[i] = { ...a, last: { recordedAt: n.t, lat: n.lat, lng: n.lng, accuracy: n.accuracy, speed: n.speed, battery: n.battery }, status: now - ms(n.t) < LIVE_MS ? 'tracking' : a.status };
   return { agents: next, known: true };
 }
 

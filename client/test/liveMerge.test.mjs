@@ -12,7 +12,7 @@ test('manilaDay crosses midnight at +08:00', () => {
 
 test('mergePointsIntoAgents: newest point wins, status tracking, identity kept', () => {
   const agents = [ag(1, '2026-12-04T01:00:00Z'), ag(2, '2026-12-04T01:00:00Z')];
-  const r = mergePointsIntoAgents(agents, 1, [pt('2026-12-04T01:02:00Z', 1, 2), pt('2026-12-04T01:01:00Z', 5, 6)]);
+  const r = mergePointsIntoAgents(agents, 1, [pt('2026-12-04T01:02:00Z', 1, 2), pt('2026-12-04T01:01:00Z', 5, 6)], Date.parse('2026-12-04T01:03:00Z'));
   assert.equal(r.known, true);
   assert.notEqual(r.agents, agents);
   assert.equal(r.agents[0].last.lat, 1);
@@ -109,4 +109,14 @@ test('staleTracking', () => {
   assert.equal(staleTracking([ag(1, '2026-12-04T01:08:00Z', { status: 'tracking' })], now), false);
   assert.equal(staleTracking([ag(1, '2026-12-04T01:00:00Z')], now), false);
   assert.equal(staleTracking([ag(1, '2026-12-04T01:00:00Z', { status: 'tracking' })], now, 900000), false);
+});
+
+test('mergePointsIntoAgents: an old backfilled point updates the trail but keeps status', () => {
+  const agents = [ag(1, '2026-12-04T01:00:00Z')];
+  const now = Date.parse('2026-12-04T03:00:00Z');
+  const old = mergePointsIntoAgents(agents, 1, [pt('2026-12-04T02:00:00Z', 1, 2)], now);
+  assert.equal(old.agents[0].last.lat, 1);
+  assert.equal(old.agents[0].status, 'signal_lost');
+  const fresh = mergePointsIntoAgents(agents, 1, [pt('2026-12-04T02:58:00Z')], now);
+  assert.equal(fresh.agents[0].status, 'tracking');
 });

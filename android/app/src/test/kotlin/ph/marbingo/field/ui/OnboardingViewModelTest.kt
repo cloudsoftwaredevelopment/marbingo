@@ -57,13 +57,16 @@ class OnboardingViewModelTest {
         assertTrue(ui.step(SetupStep.BACKGROUND).enabled)
         assertFalse(ui.canContinue)
 
-        ui = build(state(consent = true, fine = true, bg = true)) // 4 and 5 not done: still allowed to continue
-        assertTrue(ui.canContinue)
+        ui = build(state(consent = true, fine = true, bg = true)) // 4 and 5 not done
         assertFalse(ui.allDone)
         assertEquals(SetupStep.NOTIFICATIONS, ui.current)
         assertTrue(ui.step(SetupStep.BATTERY).enabled)
         assertFalse(ui.step(SetupStep.NOTIFICATIONS).required)
-        assertFalse(ui.step(SetupStep.BATTERY).required)
+        assertTrue(ui.step(SetupStep.BATTERY).required)
+        assertFalse(ui.canContinue) // battery exemption is required too
+
+        ui = build(state(consent = true, fine = true, bg = true, battery = true)) // notifications stay optional
+        assertTrue(ui.canContinue); assertFalse(ui.allDone)
 
         ui = build(state(consent = true, fine = true, bg = true, notif = true, battery = true))
         assertTrue(ui.allDone); assertNull(ui.current); assertTrue(ui.canContinue)
@@ -79,7 +82,8 @@ class OnboardingViewModelTest {
     @Test fun stepsDependOnAndroidVersion() {
         val old = build(state(consent = true, fine = true), sdk = P)
         assertEquals(listOf(SetupStep.CONSENT, SetupStep.PRECISE, SetupStep.BATTERY), old.steps.map { it.step })
-        assertTrue(old.canContinue) // no background step before Android 10
+        assertFalse(old.canContinue) // battery is still needed
+        assertTrue(build(state(consent = true, fine = true, battery = true), sdk = P).canContinue) // no background step before Android 10
 
         val q = build(state(), sdk = Build.VERSION_CODES.Q)
         assertEquals(SetupStep.BACKGROUND, q.steps[2].step)
@@ -119,9 +123,22 @@ class OnboardingViewModelTest {
         assertEquals(1, tracking.ensureCalls) // starts sharing right away when on duty
         assertEquals(SetupStep.PRECISE, vm.ui.value.current)
 
-        tracking.current.value = state(consent = true, fine = true, bg = true)
+        tracking.current.value = state(consent = true, fine = true, bg = true, battery = true)
         assertTrue(vm.ui.value.canContinue)
         vm.refresh()
         assertEquals(2, tracking.ensureCalls)
+    }
+
+    @Test fun autoStartIntentsPerBrand() {
+        assertEquals("com.miui.securitycenter", build(state(), brand = "Redmi").autoStart.single().pkg)
+        assertEquals(2, build(state(), brand = "realme").autoStart.size)
+        assertEquals(2, build(state(), brand = "vivo").autoStart.size)
+        assertEquals(2, build(state(), brand = "HONOR").autoStart.size)
+        assertEquals(1, build(state(), brand = "samsung").autoStart.size)
+        assertEquals(1, build(state(), brand = "OnePlus").autoStart.size)
+        assertTrue(build(state(), brand = "Google").autoStart.isEmpty())
+        // every brand with a tip has an auto-start target
+        for (b in listOf("xiaomi", "redmi", "poco", "oppo", "realme", "oneplus", "vivo", "huawei", "honor", "samsung"))
+            assertTrue(b, build(state(), brand = b).autoStart.isNotEmpty())
     }
 }

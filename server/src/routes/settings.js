@@ -2,7 +2,7 @@ const router = require('express').Router();
 const prisma = require('../db');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { fail, wrap } = require('../lib/http');
-const { validateSchedule, readSchedule } = require('../lib/tracking');
+const { validateSchedule, readSchedule, parseHistory, appendHistory } = require('../lib/tracking');
 
 const NAME = 'shop_name';
 const MARK = 'shop_mark';
@@ -42,7 +42,18 @@ router.get('/tracking-schedule', authenticate, wrap(async (req, res) => res.json
 router.put('/tracking-schedule', authenticate, requireRole('MANAGER'), wrap(async (req, res) => {
   const r = validateSchedule(req.body || {});
   if (r.fields) return fail(res, 400, 'Check the highlighted fields.', r.fields);
-  await put('tracking_schedule', JSON.stringify(r.schedule));
+  // History lets points a tablet recorded before this change (and uploads later) be judged by the old hours.
+  // One transaction, so the history and the current hours never disagree. The advisory lock serialises
+  // concurrent saves before the history is read (a row lock can't: the row may not exist yet).
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('tracking_schedule'))`;
+    const previous = await readSchedule(tx);
+    const hist = await tx.setting.findUnique({ where: { key: 'tracking_schedule_history' } });
+    const history = appendHistory(hist ? parseHistory(hist.value) : [], previous, r.schedule);
+    const up = (key, value) => tx.setting.upsert({ where: { key }, update: { value }, create: { key, value } });
+    await up('tracking_schedule_history', JSON.stringify(history));
+    await up('tracking_schedule', JSON.stringify(r.schedule));
+  });
   res.json(r.schedule);
 }));
 

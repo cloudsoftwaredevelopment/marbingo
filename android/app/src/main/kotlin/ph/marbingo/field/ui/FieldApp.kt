@@ -35,6 +35,7 @@ import ph.marbingo.field.ui.theme.Mb
 import ph.marbingo.field.ui.neworder.OrderMode
 import ph.marbingo.field.ui.truck.TruckStockScreen
 import ph.marbingo.field.ui.truck.TruckStockViewModel
+import ph.marbingo.field.ui.tracking.BatteryStep
 import ph.marbingo.field.ui.tracking.OnboardingViewModel
 import ph.marbingo.field.ui.tracking.TrackingSetupScreen
 import kotlinx.coroutines.flow.first
@@ -81,6 +82,7 @@ fun FieldApp(depsOverride: UiDeps? = null) {
 private fun AppNav(session: Session?) {
     val nav = rememberNavController()
     val deps = LocalDeps.current
+    val context = LocalContext.current
     val start = remember { if (session == null) Routes.SIGN_IN else Routes.HOME }
     val backEntry by nav.currentBackStackEntryAsState()
     val currentRoute = backEntry?.destination?.route
@@ -102,7 +104,9 @@ private fun AppNav(session: Session?) {
         if (checkedSetup || currentRoute == null || currentRoute == Routes.SIGN_IN) return@LaunchedEffect
         checkedSetup = true
         val st = deps.tracking.state.first()
+        // Tracking never waits for the battery exemption: an install that is otherwise set up just sees the step again, and can go back.
         if (!st.setupComplete) nav.navigate(Routes.trackingSetup(forced = session.role == "AGENT")) { launchSingleTop = true }
+        else if (!st.permissions.batteryExempt && session.role == "AGENT" && !BatteryStep.tried(context)) nav.navigate(Routes.trackingSetup(forced = false)) { launchSingleTop = true }
     }
 
     NavHost(nav, startDestination = start) {

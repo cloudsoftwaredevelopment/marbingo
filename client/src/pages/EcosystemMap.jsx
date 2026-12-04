@@ -120,7 +120,7 @@ export default function EcosystemMap() {
         lastUnknownLoad.current = Date.now();
         loadLive().then((next) => { if (next && !next.some((a) => a.agent.id === p.agentId)) unknownIds.current.add(p.agentId); });
       }
-      setAgents((prev) => mergePointsIntoAgents(prev, p.agentId, p.points).agents);
+      setAgents((prev) => mergePointsIntoAgents(prev, p.agentId, p.points, Date.parse(p.serverTime) || Date.now()).agents);
       setTrack((t) => appendPointsToTrack(t, p.agentId, p.points, { date: x.date, timeFrom: x.timeFrom, timeTo: x.timeTo, today }));
       if (String(p.agentId) === String(x.agentId)) { mine = true; refresh = refresh || p.more; }
     }

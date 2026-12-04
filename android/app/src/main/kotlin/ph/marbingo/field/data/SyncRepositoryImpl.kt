@@ -23,6 +23,8 @@ class SyncRepositoryImpl(
         // Truck sales wait to sync just like orders, so they share the "waiting" count.
         SyncStatus(meta?.lastSyncedAt, orders + truckSales, stores, running, meta?.lastError)
     }.combine(db.visits().waitingPhotos()) { s, photos -> s.copy(waitingPhotos = photos) }
+        .combine(db.locationPoints().pendingCount()) { s, points -> s.copy(waitingLocation = points) }
+        .combine(db.visits().waitingCount()) { s, visits -> s.copy(waitingVisits = visits) }
 
     override fun syncNow() = trigger.syncNow()
 

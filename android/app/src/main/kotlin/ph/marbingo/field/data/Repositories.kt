@@ -9,8 +9,12 @@ import ph.marbingo.field.update.UpdateState
 
 interface AuthRepository {
     val session: Flow<Session?>
-    /** Online sign-in. Only AGENT and MANAGER may use the app. Throws with a user-facing message. */
-    suspend fun signIn(email: String, password: String): Session
+    /**
+     * Online sign-in. Only AGENT and MANAGER may use the app. Throws with a user-facing message.
+     * Throws [ph.marbingo.field.data.OtherAccountPointsException] when another account's unsent GPS points would be
+     * deleted, unless [discardOtherAccountPoints] is true (the agent confirmed).
+     */
+    suspend fun signIn(email: String, password: String, discardOtherAccountPoints: Boolean = false): Session
     /** Fails (returns false) while unsynced orders/stores exist, unless force = true. */
     suspend fun signOut(force: Boolean = false): Boolean
 }

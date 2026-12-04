@@ -144,9 +144,15 @@ class SettingsViewModel(private val deps: UiDeps) : ViewModel() {
                 st.waitingOrders > 0 -> "${Fmt.plural(st.waitingOrders, "order")} ${if (st.waitingOrders == 1) "hasn't" else "haven't"}"
                 st.waitingStores > 0 -> "${Fmt.plural(st.waitingStores, "store")} ${if (st.waitingStores == 1) "hasn't" else "haven't"}"
                 st.waitingPhotos > 0 -> "${Fmt.plural(st.waitingPhotos, "visit photo")} ${if (st.waitingPhotos == 1) "hasn't" else "haven't"}"
+                st.waitingVisits > 0 -> "${Fmt.plural(st.waitingVisits, "store visit")} ${if (st.waitingVisits == 1) "hasn't" else "haven't"}"
+                st.waitingLocation > 0 -> "${Fmt.plural(st.waitingLocation, "location point")} ${if (st.waitingLocation == 1) "hasn't" else "haven't"}"
                 else -> "Some data hasn't"
             }
-            return "$what synced yet. Sign out anyway and lose them?"
+            val other = st.waitingOrders + st.waitingStores + st.waitingPhotos + st.waitingVisits
+            if (st.waitingLocation > 0 && other == 0) return "$what been sent yet. Sign out anyway and lose them?"
+            // Signing out anyway also deletes the GPS points: say so even when something else leads the message.
+            val plusGps = if (st.waitingLocation > 0) ", and ${Fmt.plural(st.waitingLocation, "location point")} ${if (st.waitingLocation == 1) "hasn't" else "haven't"} been sent" else ""
+            return "$what synced yet$plusGps. Sign out anyway and lose them?"
         }
     }
 }

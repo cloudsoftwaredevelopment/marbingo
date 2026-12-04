@@ -46,7 +46,8 @@ function buildPointsPayload(agentId, validPoints, cap = 50) {
     speed: p.speed ?? null,
     battery: p.battery ?? null,
   }));
-  return { agentId, points, more: validPoints.length > cap };
+  // serverTime: the map judges "live" against this, not the viewer's own (possibly wrong) clock.
+  return { agentId, points, more: validPoints.length > cap, serverTime: new Date().toISOString() };
 }
 
 function createStreamHandler({
