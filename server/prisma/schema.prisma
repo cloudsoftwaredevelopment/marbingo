@@ -75,6 +75,8 @@ model User {
   truckMoves              TruckMove[]
   truckCounts             TruckCount[]
   visits                  Visit[]
+  stopLabels              StopLabel[]     @relation("StopLabelAgent")
+  stopLabelsMade          StopLabel[]     @relation("StopLabelBy")
 
   @@map("users")
 }
@@ -336,23 +338,84 @@ model DeviceEvent {
 
 /// A detected stop (derived from location_points). Kept beyond the 12-month point retention.
 model AgentStop {
-  id         Int       @id @default(autoincrement())
-  agentId    Int       @map("agent_id")
-  agent      User      @relation(fields: [agentId], references: [id])
-  day        String /// Manila date YYYY-MM-DD
-  startedAt  DateTime  @map("started_at") @db.Timestamptz
-  endedAt    DateTime  @map("ended_at") @db.Timestamptz
-  durationS  Int       @map("duration_s")
-  lat        Float
-  lng        Float
-  customerId Int?      @map("customer_id")
-  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  pointCount Int       @map("point_count")
+  id           Int        @id @default(autoincrement())
+  agentId      Int        @map("agent_id")
+  agent        User       @relation(fields: [agentId], references: [id])
+  day          String /// Manila date YYYY-MM-DD
+  startedAt    DateTime   @map("started_at") @db.Timestamptz
+  endedAt      DateTime   @map("ended_at") @db.Timestamptz
+  durationS    Int        @map("duration_s")
+  lat          Float
+  lng          Float
+  customerId   Int?       @map("customer_id")
+  customer     Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  pointCount   Int        @map("point_count")
+  /// visit (at a store) | stop (real stop elsewhere) | traffic (likely stuck in traffic; not counted as a stop)
+  kind         String     @default("stop")
+  /// 0-100: how likely the stop was traffic (lib/stopKind.js).
+  trafficScore Int        @default(0) @map("traffic_score")
+  /// low (no speed data, app < 0.10) | medium | high
+  confidence   String     @default("low")
+  /// [{ code, text }] shown in the map popup.
+  reasons      Json?
+  /// Raw measurements, kept to re-tune the score against manager labels later.
+  features     Json?
+  placeId      Int?       @map("place_id")
+  place        StopPlace? @relation(fields: [placeId], references: [id], onDelete: SetNull)
+  /// Manager correction applied to this stop (copied from stop_labels): traffic | stop
+  label        String?
 
   @@unique([agentId, startedAt])
   @@index([agentId, day])
+  @@index([agentId, day, kind])
   @@index([customerId, startedAt])
+  @@index([placeId])
   @@map("agent_stops")
+}
+
+/// A manager's correction of a stop. Not tied to an agent_stops row: stops are rebuilt on every
+/// recompute, so labels are matched back to the stop they overlap most in time.
+model StopLabel {
+  id          Int        @id @default(autoincrement())
+  agentId     Int        @map("agent_id")
+  agent       User       @relation("StopLabelAgent", fields: [agentId], references: [id])
+  day         String /// Manila date YYYY-MM-DD
+  startedAt   DateTime   @map("started_at") @db.Timestamptz
+  endedAt     DateTime   @map("ended_at") @db.Timestamptz
+  lat         Float
+  lng         Float
+  /// traffic | stop
+  kind        String
+  placeId     Int?       @map("place_id")
+  place       StopPlace? @relation(fields: [placeId], references: [id], onDelete: SetNull)
+  labeledById Int        @map("labeled_by_id")
+  labeledBy   User       @relation("StopLabelBy", fields: [labeledById], references: [id])
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([agentId, day])
+  @@index([placeId])
+  @@map("stop_labels")
+}
+
+/// A spot (about 40 m) where stops happen, across days and agents: the pattern table.
+/// Counts are recounted from agent_stops and stop_labels after each recompute, never incremented.
+model StopPlace {
+  id             Int         @id @default(autoincrement())
+  lat            Float
+  lng            Float
+  stops          Int         @default(0)
+  distinctDays   Int         @default(0) @map("distinct_days")
+  distinctAgents Int         @default(0) @map("distinct_agents")
+  trafficLabels  Int         @default(0) @map("traffic_labels")
+  realLabels     Int         @default(0) @map("real_labels")
+  lastSeenAt     DateTime?   @map("last_seen_at") @db.Timestamptz
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+  agentStops     AgentStop[]
+  labels         StopLabel[]
+
+  @@index([lat, lng])
+  @@map("stop_places")
 }
 
 /// Cached road-snapped geometry per agent-day; recomputed when point_count changes.

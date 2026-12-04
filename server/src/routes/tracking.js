@@ -7,6 +7,7 @@ const T = require('../lib/tracking');
 const D = require('../lib/deviceEvents');
 const { matchTrack } = require('../lib/osrm');
 const { hub, buildPointsPayload, createStreamHandler } = require('../lib/liveHub');
+const { recomputeAgentDay } = require('../lib/stopRecompute');
 
 router.use(authenticate);
 
@@ -34,7 +35,8 @@ const ran = new Map(); // "agent:day" → { at, latest } of the last recompute i
 
 const inflight = new Map(); // "agent:day" → running recompute, so concurrent callers share one run
 
-// Replaces the agent-day's stops from its raw points and matches them to stores.
+// Replaces the agent-day's stops from its raw points (stores, traffic score, places, labels: lib/stopRecompute.js).
+// Resolves to the number of stops that are not traffic.
 function recomputeDay(agentId, day) {
   const key = `${agentId}:${day}`;
   if (!inflight.has(key)) inflight.set(key, runRecompute(agentId, day).finally(() => inflight.delete(key)));
@@ -42,24 +44,16 @@ function recomputeDay(agentId, day) {
 }
 
 async function runRecompute(agentId, day) {
-  const points = await prisma.locationPoint.findMany({
-    where: { agentId, recordedAt: { gte: dayStart(day), lt: dayEnd(day) } },
-    orderBy: { recordedAt: 'asc' },
-    select: { recordedAt: true, lat: true, lng: true, accuracy: true },
-  });
-  const stores = await prisma.customer.findMany({
-    where: { lat: { not: null }, lng: { not: null } }, select: { id: true, lat: true, lng: true },
-  });
-  const stops = T.detectStops(points).map((s) => {
-    const store = T.matchStore(s, stores);
-    return { ...s, agentId, day, customerId: store ? store.id : null };
-  });
-  await prisma.$transaction([
-    prisma.agentStop.deleteMany({ where: { agentId, day } }),
-    prisma.agentStop.createMany({ data: stops, skipDuplicates: true }),
-  ]);
-  ran.set(`${agentId}:${day}`, { at: Date.now(), latest: points.length ? points[points.length - 1].recordedAt.getTime() : 0 });
-  return stops.length;
+  const r = await recomputeAgentDay(prisma, agentId, day);
+  ran.set(`${agentId}:${day}`, { at: Date.now(), latest: r.latest });
+  return r.count;
+}
+
+// A recompute that starts after now (a label was just saved): waits out any run already in flight.
+async function recomputeFresh(agentId, day) {
+  const running = inflight.get(`${agentId}:${day}`);
+  if (running) await running.catch(() => {});
+  return recomputeDay(agentId, day);
 }
 
 function scheduleRecompute(agentId, day) {
@@ -88,8 +82,9 @@ async function ensureFresh(agentId, day) {
     if (last.recordedAt.getTime() > rec.latest && Date.now() - rec.at >= RECOMPUTE_MS) await recomputeDay(agentId, day);
     return;
   }
-  const stop = await prisma.agentStop.findFirst({ where: { agentId, day }, orderBy: { endedAt: 'desc' }, select: { endedAt: true } });
-  if (!stop || last.recordedAt > stop.endedAt) await recomputeDay(agentId, day);
+  const stop = await prisma.agentStop.findFirst({ where: { agentId, day }, orderBy: { endedAt: 'desc' }, select: { endedAt: true, placeId: true } });
+  // placeId null: stops built before traffic scoring (scripts/backfill-stop-kinds.js normally covers them).
+  if (!stop || last.recordedAt > stop.endedAt || stop.placeId === null) await recomputeDay(agentId, day);
 }
 
 async function freshenDays(days, agentId) {
@@ -201,7 +196,7 @@ router.get('/live', manager, wrap(async (req, res) => {
       last: last ? {
         recordedAt: last.recordedAt, lat: last.lat, lng: last.lng, accuracy: last.accuracy, speed: last.speed, battery: last.battery,
       } : null,
-      todayStops: stops.length,
+      todayStops: stops.filter((s) => s.kind !== 'traffic').length,
       todayDistanceM: T.summarise(points, stops).distanceM,
       alert: T.inSchedule(now, schedule) ? D.currentAlert(events) : null,
       todayNoLocationS: log.summary.noLocationS,
@@ -288,13 +283,15 @@ router.get('/track', manager, wrap(async (req, res) => {
   }
 
   const sum = T.summarise(points, stops);
+  const real = stops.filter((s) => s.kind !== 'traffic');
   res.json({
     agentId, date: day, snapped: geo.snapped, route: geo.route,
     points: thin(points, 2000).map((p) => ({ t: p.recordedAt, lat: p.lat, lng: p.lng, accuracy: p.accuracy })),
     summary: {
       ...sum,
-      stops: stops.length,
-      storesVisited: new Set(stops.filter((s) => s.customerId).map((s) => s.customerId)).size,
+      stops: real.length,
+      trafficStops: stops.length - real.length,
+      storesVisited: new Set(real.filter((s) => s.customerId).map((s) => s.customerId)).size,
       firstAt: points.length ? points[0].recordedAt : null,
       lastAt: points.length ? points[points.length - 1].recordedAt : null,
     },
@@ -311,6 +308,8 @@ const stopInclude = {
 const shapeStop = (s) => ({
   id: s.id, agent: s.agent, day: s.day, startedAt: s.startedAt, endedAt: s.endedAt, durationS: s.durationS,
   lat: s.lat, lng: s.lng, customer: s.customer, pointCount: s.pointCount,
+  kind: s.kind, trafficScore: s.trafficScore, confidence: s.confidence, reasons: s.reasons || [],
+  label: s.label, placeId: s.placeId,
 });
 
 // Reads from/to dates (defaults per `fallback`); returns { error } or { from, to } as YYYY-MM-DD strings or null.
@@ -376,7 +375,7 @@ router.get('/visits', manager, wrap(async (req, res) => {
   if (!Number.isInteger(customerId) || customerId < 1) return fail(res, 400, 'Choose a store.', { customerId: 'Choose a store.' });
   const r = dateRange(req.query, null);
   if (r.error) return fail(res, 400, r.error);
-  const where = { customerId };
+  const where = { customerId, kind: { not: 'traffic' } };
   if (r.from || r.to) where.day = { ...(r.from ? { gte: r.from } : {}), ...(r.to ? { lte: r.to } : {}) };
   await freshenDays([today(), T.manilaParts(new Date(Date.now() - DAY_MS)).day]);
   const [rows, agg, newest] = await Promise.all([
@@ -388,6 +387,42 @@ router.get('/visits', manager, wrap(async (req, res) => {
     visits: rows.map(shapeStop),
     summary: { visits: agg._count, totalS: agg._sum.durationS || 0, lastVisitAt: newest ? newest.startedAt : null },
   });
+}));
+
+// A manager corrects the traffic guess: kind 'traffic' | 'stop', or null to clear the correction.
+// Labels live in stop_labels (stops are rebuilt on every recompute) and feed the place history.
+router.post('/stops/:id/label', manager, wrap(async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) return fail(res, 400, 'Choose a stop.');
+  const kind = req.body ? req.body.kind : undefined;
+  if (kind !== 'traffic' && kind !== 'stop' && kind !== null) {
+    return fail(res, 400, 'kind must be "traffic", "stop" or null.', { kind: 'Choose traffic or real stop.' });
+  }
+  const stop = await prisma.agentStop.findUnique({ where: { id } });
+  if (!stop) return fail(res, 404, 'This stop was updated. Reload the map and try again.');
+  // Replace any correction overlapping this stop's time.
+  await prisma.$transaction(async (tx) => {
+    await tx.stopLabel.deleteMany({
+      where: { agentId: stop.agentId, startedAt: { lte: stop.endedAt }, endedAt: { gte: stop.startedAt } },
+    });
+    if (kind) {
+      await tx.stopLabel.create({
+        data: {
+          agentId: stop.agentId, day: stop.day, startedAt: stop.startedAt, endedAt: stop.endedAt,
+          lat: stop.lat, lng: stop.lng, kind, placeId: stop.placeId, labeledById: req.user.id,
+        },
+      });
+    }
+  });
+  const count = await recomputeFresh(stop.agentId, stop.day);
+  // Stops were rebuilt with new ids: return the one covering the same time.
+  const rebuilt = await prisma.agentStop.findFirst({
+    where: { agentId: stop.agentId, day: stop.day, startedAt: { lte: stop.endedAt }, endedAt: { gte: stop.startedAt } },
+    include: stopInclude, orderBy: { durationS: 'desc' },
+  });
+  try { hub.publish('stops', { agentId: stop.agentId, day: stop.day, count }); } catch (e) { console.error('live publish failed', e); }
+  if (!rebuilt) return fail(res, 404, 'This stop was updated. Reload the map and try again.');
+  res.json(shapeStop(rebuilt));
 }));
 
 module.exports = router;

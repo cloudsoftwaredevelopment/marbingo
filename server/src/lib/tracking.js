@@ -191,8 +191,10 @@ function simplify(points, toleranceM) {
 }
 
 // Distance (only while moving) and moving/stopped seconds. Gaps over 10 min count as signal lost.
-function summarise(points, stops) {
+// Stops classified as traffic count as moving (the vehicle was on the road); their time is also in trafficS.
+function summarise(points, allStops) {
   const pts = points.filter(goodFix);
+  const stops = allStops.filter((s) => s.kind !== 'traffic');
   const spans = stops.map((s) => [tMs({ t: s.startedAt }), tMs({ t: s.endedAt })]);
   const inside = (t, [a, b]) => t >= a && t <= b;
   let distanceM = 0;
@@ -209,7 +211,8 @@ function summarise(points, stops) {
     movingS += dt;
   }
   const stoppedS = stops.reduce((n, s) => n + s.durationS, 0);
-  return { distanceM: Math.round(distanceM), movingS: Math.round(movingS), stoppedS };
+  const trafficS = allStops.reduce((n, s) => n + (s.kind === 'traffic' ? s.durationS : 0), 0);
+  return { distanceM: Math.round(distanceM), movingS: Math.round(movingS), stoppedS, trafficS };
 }
 
 module.exports = {
