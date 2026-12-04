@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import api from '../../lib/api';
 import { agentIcon, dotIcon, letterIcon, stopIcon, storeIcon, trafficIcon } from './icons';
 import { isTraffic, numberStops, trafficHeadline } from './stopFold';
+import { sessionText } from './signOutCode';
 import { RING, agentName, fmtDay, fmtDur, fmtTime, haversine, relTime, storeInitials } from './util';
 
 export const DEFAULT_CENTER = [9.3105, 123.3070]; // Dumaguete City
@@ -103,7 +104,7 @@ function AgentMarker({ a, selected, registry }) {
   const [now, setNow] = useState(Date.now());
   const initials = ((a.agent.firstName || '')[0] || '') + ((a.agent.lastName || '')[0] || '');
   const icon = useMemo(() => agentIcon(initials, a.status), [initials, a.status]);
-  const label = { tracking: 'Tracking', signal_lost: 'Signal lost', off_duty: 'Off duty' }[a.status] || a.status;
+  const label = { tracking: 'Tracking', signal_lost: 'Signal lost', off_duty: 'Off duty', signed_out: 'Signed out' }[a.status] || a.status;
   const { lat, lng } = a.last;
 
   useEffect(() => {
@@ -136,6 +137,7 @@ function AgentMarker({ a, selected, registry }) {
         <div className="mp-pop">
           <strong>{agentName(a.agent)}</strong>
           <span>{label}</span>
+          {a.status === 'signed_out' && a.session && <span>{sessionText(a.session)}</span>}
           <span>Last seen {relTime(a.last.recordedAt, now)} ({fmtTime(a.last.recordedAt)})</span>
           {a.last.speed != null && <span>Speed {(a.last.speed * 3.6).toFixed(0)} km/h</span>}
           {a.last.battery != null && <span>Battery {Math.round(a.last.battery)}%</span>}

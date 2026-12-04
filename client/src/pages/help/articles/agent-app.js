@@ -344,6 +344,30 @@ export default [
     ],
   },
   {
+    id: 'app-sign-out',
+    title: 'Sign out of the app',
+    app: 'android', category: GS, roles: AA,
+    summary: 'Signing out needs a one-time code from your manager and a connection.',
+    keywords: ['sign out', 'logout', 'log out', 'code', 'manager code', 'wrong code', 'sign out anyway', 'mag-logout'],
+    blocks: [
+      { type: 'p', text: 'You cannot sign out of the app on your own. Your manager gives you a 6-digit code over the phone. The office sees every sign-out, so they can tell the difference between a signed-out tablet and a tablet with a problem.' },
+      { type: 'steps', items: [
+        'Phone your manager and ask for a sign-out code.',
+        'In the app, choose to sign out.',
+        'Type the 6 digits the manager reads to you and confirm.',
+        'Wait for the app to say you are signed out. Do not close it before that.'
+      ] },
+      { type: 'list', items: [
+        'The tablet needs a connection (Wi-Fi or mobile data) to check the code.',
+        'The code works once and for 30 minutes. If it is too late, ask for a new one.',
+        'After 5 wrong tries the code is locked and the manager has to make a new one. Check the digits as the manager reads them.',
+        '**Sign out anyway** (shown when something has not been sent yet) still asks for the code. Unsent items on the tablet are deleted when you sign out.'
+      ] },
+      { type: 'warn', text: 'Before you sign out, connect to the internet and let everything send. Anything that has not been sent is deleted from the tablet.' },
+      { type: 'note', text: 'Your manager sees when you signed out and which code was used. If the app is reinstalled or its data is cleared, the office sees that too.' }
+    ]
+  },
+  {
     id: 'app-printer-problems',
     title: 'Printer not found or not printing',
     app: 'android', category: TR, roles: AA,

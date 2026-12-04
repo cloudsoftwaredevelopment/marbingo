@@ -50,6 +50,10 @@ class SyncEngineTest {
     private val truckBatches = mutableListOf<String>()
     private lateinit var truck: TruckRepositoryImpl
     @Volatile private var batchMode = "ok" // ok | offline | itemError
+    @Volatile private var signOutResponse = MockResponse().setBody("""{"ok":true}""")
+    @Volatile private var signOutHook: (() -> Unit)? = null
+    @Volatile private var refreshOffline = false
+    @Volatile private var loginBody = "{}"
     @Volatile private var pullBody = pullJson("T1", emptyList(), emptyList())
 
     @Before fun setUp() {
@@ -64,6 +68,9 @@ class SyncEngineTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path!!
                 return when {
+                    path == "/api/auth/sign-out" -> { signOutHook?.invoke(); signOutResponse.clone() }
+                    path == "/api/auth/refresh" && refreshOffline -> MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AT_START)
+                    path == "/api/auth/login" -> MockResponse().setBody(loginBody)
                     path.startsWith("/api/sync/pull") -> MockResponse().setBody(pullBody)
                     path == "/api/orders/batch" -> {
                         batchCalls.incrementAndGet()
@@ -254,15 +261,34 @@ class SyncEngineTest {
         assertEquals(1, o.lines.size)
     }
 
+    private fun agentPrefs() = prefsStore().also {
+        it.user = UserDto(4, "Ramon", "Dela Cruz", "ramon@marbingo.test", "AGENT"); it.accessToken = "a"; it.refreshToken = "r"; it.dataOwnerId = 4
+    }
+
+    private fun authWith(prefs: PrefsTokenStore, hooks: ph.marbingo.field.data.AuthHooks = ph.marbingo.field.data.AuthHooks.None) =
+        // Same store for the API and the repository, as in AppGraph: RefreshAuthenticator clears what the repository reads.
+        AuthRepositoryImpl(ApiClient.create(server.url("/").toString(), prefs), prefs, db, engine, trigger, hooks, FixedInstallIdentity("install-12345678", "device-12345678"))
+
+    private fun signOutRequests() = generateSequence { server.takeRequest(10, java.util.concurrent.TimeUnit.MILLISECONDS) }.filter { it.path == "/api/auth/sign-out" }.toList()
+
+    private fun forbidden(reason: String, extra: String = "") {
+        signOutResponse = MockResponse().setResponseCode(403).setBody("""{"error":"x","reason":"$reason"$extra}""")
+    }
+
     @Test fun signOutRefusedWithQueuedOrders() = runBlocking {
         newStoreAndOrder()
-        val auth = AuthRepositoryImpl(ApiClient.create(server.url("/").toString(), tokens), prefsStore(), db, engine, trigger)
-        assertFalse(auth.signOut())
+        val prefs = agentPrefs()
+        val auth = authWith(prefs)
+        assertEquals(SignOutResult.UnsentWork(2), auth.signOut("123456")) // the order and its new store
         assertFalse(trigger.cancelled)
         assertEquals(1, db.orders().waitingCountNow())
-        assertTrue(auth.signOut(force = true))
+        assertTrue(signOutRequests().isEmpty()) // the code is not used up
+        assertEquals(SignOutResult.Done, auth.signOut("123456", force = true))
         assertTrue(trigger.cancelled)
         assertEquals(0, db.orders().waitingCountNow())
+        val sent = signOutRequests().single().body.readUtf8()
+        assertTrue(sent, sent.contains(""""discarded":{"orders":1"""))
+        assertFalse(sent.contains("\"visits\""))
     }
 
     @Test fun signOutRefusedWithUnsentLocationPointsAndTriesUploadFirst() = runBlocking {
@@ -273,13 +299,14 @@ class SyncEngineTest {
             override suspend fun beforeSignOut() { uploads++ } // upload "fails": the point stays pending
             override suspend fun afterSignOut() {}
         }
-        val auth = AuthRepositoryImpl(ApiClient.create(server.url("/").toString(), tokens), prefsStore(), db, engine, trigger, hooks)
-        assertFalse(auth.signOut())
+        val auth = authWith(agentPrefs(), hooks)
+        assertEquals(SignOutResult.UnsentWork(1), auth.signOut("123456"))
         assertEquals(1, uploads)
         assertFalse(trigger.cancelled)
         assertEquals(1, db.locationPoints().pendingCountNow())
-        assertTrue(auth.signOut(force = true))
+        assertEquals(SignOutResult.Done, auth.signOut("123456", force = true))
         assertEquals(0, db.locationPoints().pendingCountNow())
+        assertTrue(signOutRequests().single().body.readUtf8().contains(""""discarded":{"points":1}"""))
     }
 
     @Test fun signOutAllowedWhenUploadHookClearsLocationPoints() = runBlocking {
@@ -289,13 +316,107 @@ class SyncEngineTest {
             override suspend fun beforeSignOut() { db.locationPoints().markUploaded(db.locationPoints().pending(10).map { it.id }) }
             override suspend fun afterSignOut() {}
         }
-        val auth = AuthRepositoryImpl(ApiClient.create(server.url("/").toString(), tokens), prefsStore(), db, engine, trigger, hooks)
-        assertTrue(auth.signOut())
+        val auth = authWith(agentPrefs(), hooks)
+        assertEquals(SignOutResult.Done, auth.signOut("123456"))
+        assertFalse(signOutRequests().single().body.readUtf8().contains("discarded"))
+    }
+
+    @Test fun agentWithoutCodeNeedsOneAndNothingIsCleared() = runBlocking {
+        newStoreAndOrder()
+        val prefs = agentPrefs()
+        assertEquals(SignOutResult.NeedsCode, authWith(prefs).signOut(null))
+        assertFalse(trigger.cancelled)
+        assertNotNull(prefs.accessToken)
+        assertEquals(1, db.orders().waitingCountNow())
+        assertTrue(signOutRequests().isEmpty())
+    }
+
+    @Test fun rightCodeCallsServerBeforeClearingAnything() = runBlocking {
+        val prefs = agentPrefs()
+        db.customers().upsert(CustomerEntity("u-keep", 7, "Keep", null, null, null, null, true, false, 1))
+        signOutResponse = MockResponse().setBody("""{"ok":true,"signedOutAt":"2026-12-05T00:00:00.000Z"}""")
+        var seenAtRequest: Pair<Int, String?>? = null
+        signOutHook = { seenAtRequest = (if (runBlocking { db.customers().get("u-keep") } != null) 1 else 0) to prefs.accessToken }
+        assertEquals(SignOutResult.Done, authWith(prefs).signOut("654321"))
+        assertEquals(1 to "a", seenAtRequest) // data and tokens were still there when the server was asked
+        val body = signOutRequests().single().body.readUtf8()
+        assertTrue(body, body.contains(""""code":"654321"""") && body.contains(""""installId":"install-12345678"""") && body.contains(""""deviceId":"device-12345678""""))
+        assertNull(db.customers().get("u-keep"))
+        assertNull(prefs.accessToken)
+        assertNull(prefs.dataOwnerId)
+        assertTrue(trigger.cancelled)
+    }
+
+    private suspend fun assertIntact(prefs: PrefsTokenStore) {
+        assertNotNull(prefs.accessToken)
+        assertFalse(trigger.cancelled)
+        assertEquals(7, db.customers().get("u-keep")!!.serverId)
+    }
+
+    private suspend fun keepRow() = db.customers().upsert(CustomerEntity("u-keep", 7, "Keep", null, null, null, null, true, false, 1))
+
+    @Test fun refusedCodesMapToResultsAndKeepEverything() = runBlocking {
+        val prefs = agentPrefs(); keepRow()
+        val auth = authWith(prefs)
+        forbidden("wrong", ""","remaining":3"""); assertEquals(SignOutResult.WrongCode(3), auth.signOut("111111")); assertIntact(prefs)
+        forbidden("locked"); assertEquals(SignOutResult.Locked, auth.signOut("111111")); assertIntact(prefs)
+        forbidden("no_code"); assertEquals(SignOutResult.NoCode, auth.signOut("111111")); assertIntact(prefs)
+        forbidden("other"); assertTrue(auth.signOut("111111") is SignOutResult.Failed); assertIntact(prefs)
+        signOutResponse = MockResponse().setResponseCode(400).setBody("""{"error":"Enter the 6-digit code."}""")
+        assertEquals(SignOutResult.Failed("Enter the 6-digit code."), auth.signOut("111111")); assertIntact(prefs)
+        signOutResponse = MockResponse().setResponseCode(500)
+        assertTrue(auth.signOut("111111") is SignOutResult.Failed); assertIntact(prefs)
+    }
+
+    @Test fun noConnectionMeansOfflineAndNothingIsCleared() = runBlocking {
+        val prefs = agentPrefs(); keepRow()
+        signOutResponse = MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AT_START)
+        assertEquals(SignOutResult.Offline, authWith(prefs).signOut("111111"))
+        assertIntact(prefs)
+    }
+
+    @Test fun expiredSessionOnServerSignsOutLocally() = runBlocking {
+        val prefs = agentPrefs(); keepRow()
+        signOutResponse = MockResponse().setResponseCode(401).setBody("""{"error":"Session ended"}""")
+        assertEquals(SignOutResult.Done, authWith(prefs).signOut("111111"))
+        assertNull(prefs.accessToken)
+        assertNull(db.customers().get("u-keep"))
+    }
+
+    @Test fun expiredTokenWithRefreshOfflineStaysSignedIn() = runBlocking {
+        // 401, then the refresh can't reach the server: RefreshAuthenticator keeps the session, so must we.
+        val prefs = agentPrefs(); keepRow()
+        signOutResponse = MockResponse().setResponseCode(401).setBody("""{"error":"Session expired."}""")
+        refreshOffline = true
+        assertEquals(SignOutResult.Offline, authWith(prefs).signOut("111111"))
+        assertIntact(prefs)
+    }
+
+    @Test fun managerSignsOutWithoutCodeOrServerCall() = runBlocking {
+        val prefs = prefsStore().also { it.user = UserDto(1, "Ana", "Boss", "ana@marbingo.test", "MANAGER"); it.accessToken = "a"; it.dataOwnerId = 1 }
+        assertEquals(SignOutResult.Done, authWith(prefs).signOut(null))
+        assertNull(prefs.accessToken)
+        assertTrue(signOutRequests().isEmpty())
+    }
+
+    @Test fun managerWithUnsentWorkIsAskedFirst() = runBlocking {
+        newStoreAndOrder()
+        val prefs = prefsStore().also { it.user = UserDto(1, "Ana", "Boss", "ana@marbingo.test", "MANAGER"); it.accessToken = "a" }
+        val auth = authWith(prefs)
+        assertEquals(SignOutResult.UnsentWork(2), auth.signOut(null))
+        assertEquals(SignOutResult.Done, auth.signOut(null, force = true))
+    }
+
+    @Test fun signInSendsInstallAndDeviceId() = runBlocking {
+        loginBody = """{"accessToken":"a2","refreshToken":"r2","user":{"id":4,"firstName":"Ramon","lastName":"Dela Cruz","email":"r@x.test","role":"AGENT"}}"""
+        authWith(prefsStore()).signIn("r@x.test", "pw")
+        val login = generateSequence { server.takeRequest(10, java.util.concurrent.TimeUnit.MILLISECONDS) }.first { it.path == "/api/auth/login" }.body.readUtf8()
+        assertTrue(login, login.contains(""""installId":"install-12345678"""") && login.contains(""""deviceId":"device-12345678""""))
     }
 
     @Test fun signOutAllowedWhenNothingWaiting() = runBlocking {
-        val auth = AuthRepositoryImpl(ApiClient.create(server.url("/").toString(), tokens), prefsStore(), db, engine, trigger)
-        assertTrue(auth.signOut())
+        val auth = authWith(agentPrefs())
+        assertEquals(SignOutResult.Done, auth.signOut("123456"))
     }
 
     @Test fun cancelUnsyncedOrderIsQueuedAndSentAsCancelled() = runBlocking {
@@ -488,7 +609,9 @@ class SyncEngineTest {
 
         seedTruck(10)
         truck.placeSale(null, listOf(CartLine(item, 1)))
-        val auth = AuthRepositoryImpl(ApiClient.create(server.url("/").toString(), tokens), PrefsTokenStore(ApplicationProvider.getApplicationContext()), db, engine, trigger)
-        assertFalse(auth.signOut(false)) // a truck sale is still unsynced
+        val prefs = PrefsTokenStore(ApplicationProvider.getApplicationContext())
+        val auth = AuthRepositoryImpl(ApiClient.create(server.url("/").toString(), tokens), prefs, db, engine, trigger)
+        prefs.user = UserDto(4, "Ramon", "Dela Cruz", "ramon@marbingo.test", "AGENT")
+        assertEquals(SignOutResult.UnsentWork(1), auth.signOut("123456")) // a truck sale is still unsynced
     }
 }

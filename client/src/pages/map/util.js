@@ -6,6 +6,8 @@ const dayLongFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: '
 const ymdFmt = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: TZ });
 
 export const todayYmd = () => ymdFmt.format(new Date());
+// The Manila date (YYYY-MM-DD) of an instant.
+export const ymdOf = (iso) => ymdFmt.format(new Date(iso));
 export const fmtTime = (iso) => (iso ? timeFmt.format(new Date(iso)) : '—');
 export const fmtDay = (iso) => dayFmt.format(new Date(iso));
 export const fmtDayLong = (iso) => dayLongFmt.format(new Date(iso));

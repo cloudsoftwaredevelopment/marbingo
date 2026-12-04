@@ -15,8 +15,24 @@ interface AuthRepository {
      * deleted, unless [discardOtherAccountPoints] is true (the agent confirmed).
      */
     suspend fun signIn(email: String, password: String, discardOtherAccountPoints: Boolean = false): Session
-    /** Fails (returns false) while unsynced orders/stores exist, unless force = true. */
-    suspend fun signOut(force: Boolean = false): Boolean
+    /**
+     * Agents need a one-time [code] from a manager (checked online); managers sign out without one.
+     * Nothing is cleared unless the result is [SignOutResult.Done]. Unsent work gives [SignOutResult.UnsentWork]
+     * (before the code is used up) unless [force] is true.
+     */
+    suspend fun signOut(code: String?, force: Boolean = false): SignOutResult
+}
+
+sealed class SignOutResult {
+    object Done : SignOutResult()
+    /** An agent asked to sign out without a code. */
+    object NeedsCode : SignOutResult()
+    data class UnsentWork(val count: Int) : SignOutResult()
+    data class WrongCode(val remaining: Int) : SignOutResult()
+    object Locked : SignOutResult()
+    object NoCode : SignOutResult()
+    object Offline : SignOutResult()
+    data class Failed(val message: String) : SignOutResult()
 }
 
 interface CatalogRepository {

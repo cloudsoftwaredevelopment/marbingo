@@ -7,7 +7,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import ph.marbingo.core.model.DiscardedDto
 import ph.marbingo.core.model.LoginRequest
+import ph.marbingo.core.model.SignOutErrorDto
+import ph.marbingo.core.model.SignOutRequest
+import ph.marbingo.core.net.ApiClient
 import ph.marbingo.core.net.ApiErrors
 import ph.marbingo.core.net.MarbingoApi
 import ph.marbingo.field.data.db.AppDatabase
@@ -38,6 +42,7 @@ class AuthRepositoryImpl(
     private val engine: SyncEngine,
     private val trigger: SyncTrigger,
     private val hooks: AuthHooks = AuthHooks.None,
+    private val identity: InstallIdentity = FixedInstallIdentity(),
 ) : AuthRepository {
 
     override val session: Flow<Session?> =
@@ -52,7 +57,7 @@ class AuthRepositoryImpl(
 
     override suspend fun signIn(email: String, password: String, discardOtherAccountPoints: Boolean): Session {
         val resp = try {
-            api.login(LoginRequest(email.trim(), password))
+            api.login(LoginRequest(email.trim(), password, identity.installId, identity.deviceId))
         } catch (e: HttpException) {
             throw UserFacingException(ApiErrors.message(e, "Couldn't sign in. Check your email and password."))
         } catch (e: IOException) {
@@ -102,14 +107,69 @@ class AuthRepositoryImpl(
         db.orders().waitingCountNow() + db.truck().waitingCountNow() + db.customers().dirtyCountNow() + db.visits().waitingCountNow() + db.visits().waitingPhotosNow() +
             (if (includeLocation) db.locationPoints().pendingCountNow() else 0)
 
-    override suspend fun signOut(force: Boolean): Boolean {
+    override suspend fun signOut(code: String?, force: Boolean): SignOutResult {
+        // Managers sign out as before: no code, no server call.
+        if (tokens.user?.role?.uppercase() == "MANAGER") return signOutManager(force)
+        if (code == null) return SignOutResult.NeedsCode
+
+        // Best-effort upload first (GPS points, device log), time-limited so a weak signal can't hang the button:
+        // only what is still unsent afterwards blocks the sign-out.
+        try { withTimeoutOrNull(UPLOAD_BEFORE_SIGN_OUT_MS) { hooks.beforeSignOut() } } catch (_: Exception) {}
+        // Check before calling the server, so a refused sign-out doesn't use up the code.
+        val waiting = withContext(Dispatchers.IO) { waitingNow() }
+        if (waiting > 0 && !force) return SignOutResult.UnsentWork(waiting)
+
+        val discarded = if (force && waiting > 0) withContext(Dispatchers.IO) { discardedNow() } else null
+        try {
+            api.signOut(SignOutRequest(code, identity.installId, identity.deviceId, discarded))
+        } catch (e: HttpException) {
+            when (e.code()) {
+                // The server refused the refresh too (RefreshAuthenticator cleared the tokens): the session is already
+                // gone, so finish locally. Tokens still there means the refresh couldn't reach the server: stay signed in.
+                401 -> if (!tokens.refreshToken.isNullOrBlank()) return SignOutResult.Offline
+                403 -> return forbiddenResult(e)
+                else -> return SignOutResult.Failed(ApiErrors.message(e, "Couldn't sign out. Try again."))
+            }
+        } catch (e: IOException) {
+            return SignOutResult.Offline
+        }
+        teardown()
+        return SignOutResult.Done
+    }
+
+    private suspend fun signOutManager(force: Boolean): SignOutResult {
         if (!force) {
-            // Best-effort upload first (GPS points, device log), time-limited so a weak signal can't hang the button:
-            // only what is still unsent afterwards blocks the sign-out.
             try { withTimeoutOrNull(UPLOAD_BEFORE_SIGN_OUT_MS) { hooks.beforeSignOut() } } catch (_: Exception) {}
             val waiting = withContext(Dispatchers.IO) { waitingNow() }
-            if (waiting > 0) return false
+            if (waiting > 0) return SignOutResult.UnsentWork(waiting)
         }
+        teardown()
+        return SignOutResult.Done
+    }
+
+    private fun forbiddenResult(e: HttpException): SignOutResult {
+        // The DTO lives in core.model, which the R8 keep rules cover (Moshi maps it by reflection).
+        val body = runCatching { ApiClient.moshi.adapter(SignOutErrorDto::class.java).fromJson(e.response()?.errorBody()?.string().orEmpty()) }.getOrNull()
+        return when (body?.reason) {
+            "wrong" -> SignOutResult.WrongCode(body.remaining ?: 0)
+            "locked" -> SignOutResult.Locked
+            "no_code" -> SignOutResult.NoCode
+            else -> SignOutResult.Failed(body?.error?.takeIf { it.isNotBlank() } ?: "Couldn't sign out. Try again.")
+        }
+    }
+
+    /** What a forced sign-out throws away, for the server's session log. */
+    private suspend fun discardedNow(): DiscardedDto {
+        fun Int.orNull() = takeIf { it > 0 }
+        return DiscardedDto(
+            orders = (db.orders().waitingCountNow() + db.truck().waitingCountNow()).orNull(),
+            visits = (db.visits().waitingCountNow() + db.visits().waitingPhotosNow()).orNull(),
+            points = db.locationPoints().pendingCountNow().orNull(),
+            other = db.customers().dirtyCountNow().orNull(),
+        )
+    }
+
+    private suspend fun teardown() {
         trigger.cancelAll()
         // Last chance for anything still queued, incl. fixes the tracking service took in the meantime (it stops in afterSignOut).
         try { withTimeoutOrNull(FINAL_UPLOAD_MS) { hooks.beforeSignOut() } } catch (_: Exception) {}
@@ -118,7 +178,6 @@ class AuthRepositoryImpl(
         tokens.dataOwnerId = null
         tokens.clear()
         try { hooks.afterSignOut() } catch (_: Exception) {}
-        return true
     }
 
     private companion object {
