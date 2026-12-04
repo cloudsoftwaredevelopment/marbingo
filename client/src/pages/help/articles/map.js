@@ -36,7 +36,7 @@ export default [
     summary: 'Read the live agent markers and what Tracking, Signal lost and Off duty mean.',
     keywords: ['live', 'status', 'signal lost', 'off duty', 'tracking', 'battery', 'last seen'],
     blocks: [
-      { type: 'p', text: 'With **Agent** set to **All agents** and the **Agents (live)** layer on, each agent who has been seen shows as a marker with their initials. The map refreshes by itself every 30 seconds while the tab is open.' },
+      { type: 'p', text: 'With **Agent** set to **All agents** and the **Agents (live)** layer on, each agent who has been seen shows as a marker with their initials. Positions update within seconds while the page header shows **Live**. **Reconnecting…** means the map is catching up. **Paused** means the tab was hidden or another tab took over, and it resumes when you come back. When one agent is selected, their trail grows as they move, and **Follow** keeps them on screen (drag the map to stop following).' },
       { type: 'steps', items: [
         'Open **Ecosystem Map**.',
         'Tap an agent\'s marker to see a small card.',

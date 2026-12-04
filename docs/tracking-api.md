@@ -29,6 +29,9 @@ The setting key is `tracking_schedule`. Its default is Mon–Sat 07:00–18:00, 
 - **Duplicates** are points with the same agent and `recordedAt`, and they're ignored.
 - The agent is always `req.user`.
 - After the insert, stops for the affected agent-days are recomputed. This is debounced to at most once every 60 s per agent-day.
+- New points from an AGENT are pushed to open map streams right away (see [Live stream](#live-stream)).
+
+Tablet cadence (app 0.10+): a high-accuracy fix every ~5 s while moving (at least 5 m apart, no OS batching) and one fix a minute while standing still. Each fix is uploaded as soon as it's recorded. Offline, points queue on the tablet and go out when the network returns (retries back off 5 → 60 s).
 
 ## Device log
 
@@ -77,6 +80,34 @@ Device events are purged with the points after 365 days. Logic: `server/src/lib/
     "alert": { "kind": "data", "since": "…", "detail": null } | null,   // most serious open device-log gap (not signal), in work hours
     "todayNoLocationS": 0, "todayOfflineS": 600 } ]
 ```
+The web map reloads it on every stream `ready`, and also polls it every 60 s while the stream is connected (30 s otherwise).
+
+## Live stream
+
+`GET /api/tracking/stream` (MANAGER) is a Server-Sent Events stream that pushes changes as they happen, so the web map moves within seconds. Send the access token as `Authorization: Bearer …`. The web map reads it with `fetch()`, not `EventSource`, so the token never appears in a URL or an access log.
+```text
+retry: 3000
+
+event: ready
+data: {"serverTime":"…"}
+
+event: points
+data: {"agentId":4,"points":[{"t":"…","lat":9.3105,"lng":123.307,"accuracy":8.5,"speed":1.2,"battery":82}],"more":false}
+
+: ping
+```
+| event | data | sent when |
+|---|---|---|
+| `ready` | `{ serverTime }` | Right after connecting. Clients reload `/live` (and the selected track) on every `ready`, which covers anything missed while disconnected. |
+| `points` | `{ agentId, points: [{ t, lat, lng, accuracy, speed, battery }], more }` | An AGENT's upload stored new points. Sorted by `t`, at most the newest 50; `more: true` means the upload stored more (refetch the track). Clients dedupe by `t` and never move a marker back in time. |
+| `device` | `{ agentId }` | Device-log events were stored. Refetch `/live` for alerts. |
+| `stops` | `{ agentId, day, count }` | Stops for that agent-day were recomputed after new uploads (at most once a minute per agent-day). |
+| `auth` | `{ reason: "expired" \| "revoked" }` | The access token expired, or the user was deactivated, signed out everywhere or is no longer a MANAGER (checked every 60 s). The server then closes the stream: refresh the token and reconnect. |
+| `bye` | `{ reason: "replaced" \| "slow" }` | The same user opened a 6th stream (the oldest one is closed), or the client fell 256 KB behind. |
+
+- A `: ping` comment every 20 s keeps nginx (`proxy_read_timeout` 60 s) from closing an idle stream. The response sets `X-Accel-Buffering: no`, so nginx passes events through unbuffered without any config change.
+- Limits: 5 streams per user and 50 in total (`503` beyond that).
+- The hub is in-process (`server/src/lib/liveHub.js`), so the API must run as **one** process (PM2 `instances: 1`). More processes would need a shared bus such as Postgres `LISTEN/NOTIFY`.
 
 ## Track
 
@@ -114,7 +145,7 @@ The customer JSON (see field-api.md) gains `lat`, `lng`, `locationSource` (`gps|
 
 ## Roles
 
-The map endpoints (`live`, `track`, `stops`, `visits`, `device-log`) are MANAGER only. Upload (points, events) and consent are for AGENT (and MANAGER, for testing). Every other role gets 403.
+The map endpoints (`live`, `stream`, `track`, `stops`, `visits`, `device-log`) are MANAGER only. Upload (points, events) and consent are for AGENT (and MANAGER, for testing). Every other role gets 403.
 
 ## Retention
 
