@@ -117,9 +117,10 @@ data: {"agentId":4,"points":[{"t":"…","lat":9.3105,"lng":123.307,"accuracy":8.
   "snapped": true,                                   // false = raw simplified GPS (OSRM unavailable)
   "route": [[lat, lng], …],                          // the line to draw
   "points": [ { "t": "…", "lat", "lng", "accuracy" } ],   // raw (thinned to ≤ 2000), for playback
-  "summary": { "distanceM": 18250, "movingS": 9300, "stoppedS": 7200, "stops": 6, "storesVisited": 4,
-               "firstAt": "…", "lastAt": "…" } }
+  "summary": { "distanceM": 18250, "movingS": 9300, "stoppedS": 7200, "trafficS": 600,
+               "stops": 6, "trafficStops": 2, "storesVisited": 4, "firstAt": "…", "lastAt": "…" } }
 ```
+`stops`, `storesVisited` and `stoppedS` leave out stops classified as traffic; their time counts in `movingS` and `trafficS`.
 
 ## Stops
 
@@ -127,9 +128,19 @@ data: {"agentId":4,"points":[{"t":"…","lat":9.3105,"lng":123.307,"accuracy":8.
 ```jsonc
 [ { "id": 51, "agent": { "id", "firstName", "lastName" }, "day": "2026-10-26",
     "startedAt": "…", "endedAt": "…", "durationS": 840, "lat", "lng",
-    "customer": { "id": 3, "name": "Aling Nena Store" } | null, "pointCount": 52 } ]
+    "customer": { "id": 3, "name": "Aling Nena Store" } | null, "pointCount": 52,
+    "kind": "visit" | "stop" | "traffic", "trafficScore": 8, "confidence": "low" | "medium" | "high",
+    "reasons": [ { "code": "same_heading", "text": "Kept going the same way after the stop" } ],
+    "label": "traffic" | "stop" | null, "placeId": 17 } ]
 ```
-Results are sorted by `startedAt` ascending.
+Results are sorted by `startedAt` ascending and include traffic stops (the map shows them as a grey car and leaves them out of counts). `GET /live` `todayStops` and `/visits` leave them out.
+
+### Traffic or real stop
+Every stop is scored when stops are rebuilt (`server/src/lib/stopKind.js`): `trafficScore` (0–100) is how likely the agent was stuck in traffic, from the vehicle's own path (no road map): arriving and leaving at driving speed in the same direction, inching forward in one direction, staying on the line of travel, versus standing still for long or walking around. `kind` is `traffic` at 65 or more. A stop at a store, or with a visit, visit photo, order or truck sale within ±5 min, is never traffic. Points without speed (app before 0.10) give `confidence: "low"` and are never traffic. `reasons` explain the score; raw measurements are kept in `agent_stops.features` for re-tuning.
+
+**Places (pattern table).** Each stop belongs to a `stop_places` row (stops within ~40 m, across days and agents) with counts of stops, days, agents and manager labels. A place marked as traffic before raises the score there, one marked as a real stop lowers it (at most ±1.5 logits, full strength after 4 labels); a place with stops on 3+ days and no labels is nudged towards a real stop.
+
+`POST /api/tracking/stops/:id/label` (MANAGER) `{ "kind": "traffic" | "stop" | null }` saves (or with `null` clears) a manager's correction in `stop_labels`, rebuilds that agent-day and returns the rebuilt stop (stop ids change on every rebuild; labels are matched back by time overlap). It also sends the live `stops` event. 400 for a bad `kind`, 404 when the stop no longer exists (reload).
 
 ## Visits to a store
 

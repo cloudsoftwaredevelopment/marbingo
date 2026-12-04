@@ -6,6 +6,7 @@ import MapView from './map/MapView';
 import { Playback, Summary, Timeline, VisitsHere } from './map/Timeline';
 import DeviceLog, { DeviceAlerts } from './map/DeviceLog';
 import { appendPointsToTrack, mergeFetchedTrack, mergeLiveList, mergePointsIntoAgents, staleTracking } from './map/liveMerge';
+import { applyLabel } from './map/stopFold';
 import { useLiveStream } from './map/useLiveStream';
 import { agentName, fmtYmd, hasLoc, todayYmd } from './map/util';
 import '../styles/forms.css';
@@ -248,6 +249,27 @@ export default function EcosystemMap() {
 
   const flash = (m) => { setToast(m); setTimeout(() => setToast(''), 4000); };
 
+  // A manager corrects the traffic guess. Shown at once; the server's rebuilt stop replaces it.
+  const onLabel = useCallback((stop, label) => {
+    setStops((prev) => prev.map((x) => (x.id === stop.id ? applyLabel(x, label) : x)));
+    const x = fRef.current;
+    api.post(`/tracking/stops/${stop.id}/label`, { kind: label })
+      .then((r) => {
+        setStops((prev) => prev.map((s) => (s.id === stop.id ? r.data : s)));
+        setToast(label === 'traffic' ? 'Marked as traffic.' : label === 'stop' ? 'Marked as a real stop.' : 'Correction removed.');
+        setTimeout(() => setToast(''), 4000);
+        if (x.agentId) {
+          api.get('/tracking/track', { params: trackParams(x) })
+            .then((t) => { if (JSON.stringify(trackParams(fRef.current)) === JSON.stringify(trackParams(x))) setTrack((prev) => mergeFetchedTrack(prev, t.data)); })
+            .catch(() => {});
+        }
+      })
+      .catch((e) => {
+        setStops((prev) => prev.map((s) => (s.id === stop.id ? stop : s)));
+        setError(apiError(e).message);
+      });
+  }, []);
+
   async function onMapClick(lat, lng) {
     const a = armed;
     setArmed(null);
@@ -339,7 +361,7 @@ export default function EcosystemMap() {
         <div className="mp-mapbox">
           <MapView stores={mapStores} agents={agents} selectedAgent={f.agentId} track={single ? track : null} stops={stops}
             layers={layers} armed={!!armed} onMapClick={onMapClick} point={f.point} radius={f.radius} movingId={movingId}
-            onMoveRequest={toggleMove} onMoved={onMoved} focus={focus} fit={fit} play={single ? playPos : null} agentIndex={agentIndex} follow={follow && canFollow} onUserPan={onUserPan} />
+            onMoveRequest={toggleMove} onMoved={onMoved} focus={focus} fit={fit} play={single ? playPos : null} agentIndex={agentIndex} follow={follow && canFollow} onUserPan={onUserPan} onLabel={onLabel} />
         </div>
       </div>
     </div>
