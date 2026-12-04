@@ -15,18 +15,30 @@ export function Summary({ track }) {
   );
 }
 
-export function Playback({ track, onPos }) {
+export function Playback({ track, onPos, resetKey }) {
   const pts = track?.points || [];
   const [i, setI] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(60);
   const ref = useRef(0);
-  ref.current = i;
+  const lastPos = useRef(null);
+  const idx = Math.min(i, Math.max(pts.length - 1, 0));
+  ref.current = idx;
   const times = useMemo(() => pts.map((p) => new Date(p.t).getTime()), [pts]);
 
-  useEffect(() => { setI(0); setPlaying(false); }, [track]);
-  useEffect(() => { onPos(pts[i] ? [pts[i].lat, pts[i].lng] : null); }, [i, pts, onPos]);
-  useEffect(() => () => onPos(null), [onPos]);
+  // Live updates swap the track object often; only a different view restarts playback.
+  useEffect(() => { setI(0); setPlaying(false); }, [resetKey]);
+  useEffect(() => {
+    const p = pts[idx];
+    const pos = p ? [p.lat, p.lng] : null;
+    const prev = lastPos.current;
+    if (prev && pos && prev[0] === pos[0] && prev[1] === pos[1]) return;
+    if (!prev && !pos) return;
+    lastPos.current = pos;
+    onPos(pos);
+  }, [idx, pts, onPos]);
+  // Forget the last position too, or a remount (StrictMode) would skip re-sending it and hide the dot.
+  useEffect(() => () => { lastPos.current = null; onPos(null); }, [onPos]);
   useEffect(() => {
     if (!playing) return undefined;
     const id = setInterval(() => {
@@ -45,11 +57,11 @@ export function Playback({ track, onPos }) {
     <section className="card mp-play" aria-label="Route playback">
       <div className="mp-row" style={{ justifyContent: 'space-between' }}>
         <h3 className="h2" style={{ fontSize: 16 }}>Play route</h3>
-        <span className="mono" aria-live="off" style={{ fontSize: 14 }}>{fmtTime(pts[i].t)}</span>
+        <span className="mono" aria-live="off" style={{ fontSize: 14 }}>{fmtTime(pts[idx].t)}</span>
       </div>
       <div className="mp-row">
-        <button type="button" className="btn btn-secondary btn-sm" aria-pressed={playing} onClick={() => { if (!playing && i >= pts.length - 1) setI(0); setPlaying((p) => !p); }}>{playing ? 'Pause' : 'Play'}</button>
-        <input type="range" min={0} max={pts.length - 1} value={i} aria-label="Route position" style={{ flex: 1, accentColor: 'var(--accent)' }} onChange={(e) => { setI(Number(e.target.value)); }} />
+        <button type="button" className="btn btn-secondary btn-sm" aria-pressed={playing} onClick={() => { if (!playing && idx >= pts.length - 1) setI(0); setPlaying((p) => !p); }}>{playing ? 'Pause' : 'Play'}</button>
+        <input type="range" min={0} max={pts.length - 1} value={idx} aria-label="Route position" style={{ flex: 1, accentColor: 'var(--accent)' }} onChange={(e) => { setI(Number(e.target.value)); }} />
         <label className="sr-only" htmlFor="mp-speed">Playback speed</label>
         <select id="mp-speed" className="select" style={{ width: 'auto', minHeight: 36 }} value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
           {[[30, '×30'], [60, '×60'], [120, '×120'], [300, '×300']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}

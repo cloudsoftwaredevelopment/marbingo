@@ -1,16 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Circle, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useMap, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Link } from 'react-router-dom';
 import api from '../../lib/api';
 import { agentIcon, dotIcon, letterIcon, stopIcon, storeIcon } from './icons';
-import { RING, agentName, fmtDay, fmtDur, fmtTime, relTime, storeInitials } from './util';
+import { RING, agentName, fmtDay, fmtDur, fmtTime, haversine, relTime, storeInitials } from './util';
 
 export const DEFAULT_CENTER = [9.3105, 123.3070]; // Dumaguete City
 
-function Controller({ armed, onMapClick, focus, fit, registry }) {
+function Controller({ armed, onMapClick, focus, fit, registry, onUserPan }) {
   const map = useMap();
-  useMapEvents({ click: (e) => { if (armed) onMapClick(e.latlng.lat, e.latlng.lng); } });
+  useMapEvents({
+    click: (e) => { if (armed) onMapClick(e.latlng.lat, e.latlng.lng); },
+    dragstart: () => { if (onUserPan) onUserPan(); }
+  });
   useEffect(() => { map.getContainer().style.cursor = armed ? 'crosshair' : ''; }, [armed, map]);
   useEffect(() => {
     if (!fit) return;
@@ -58,7 +61,7 @@ function StorePopup({ c }) {
   );
 }
 
-function StoreMarker({ c, moving, onMoveRequest, onMoved, registry }) {
+const StoreMarker = memo(function StoreMarker({ c, moving, onMoveRequest, onMoved, registry }) {
   const [open, setOpen] = useState(false);
   const pos = useMemo(() => [c.lat, c.lng], [c.lat, c.lng]);
   const icon = useMemo(() => storeIcon(storeInitials(c.name), moving), [c.name, moving]);
@@ -72,24 +75,67 @@ function StoreMarker({ c, moving, onMoveRequest, onMoved, registry }) {
       <Tooltip direction="right">{c.name}</Tooltip>
       <Popup minWidth={230}>
         {open && <StorePopup c={c} />}
-        <button type="button" className="btn btn-secondary btn-sm mp-pop-btn" onClick={onMoveRequest}>{moving ? 'Drag the pin, then done' : 'Move pin'}</button>
+        <button type="button" className="btn btn-secondary btn-sm mp-pop-btn" onClick={() => onMoveRequest(c.id)}>{moving ? 'Drag the pin, then done' : 'Move pin'}</button>
       </Popup>
     </Marker>
   );
+});
+
+// Keeps the selected agent on screen as their position changes.
+function FollowAgent({ follow, agent }) {
+  const map = useMap();
+  const lat = agent?.last?.lat;
+  const lng = agent?.last?.lng;
+  useEffect(() => {
+    if (follow && lat != null && lng != null) map.panInside([lat, lng], { padding: [80, 80] });
+  }, [follow, lat, lng, map]);
+  return null;
 }
 
+const GLIDE_MS = 800;
+
 function AgentMarker({ a, selected, registry }) {
-  const pos = useMemo(() => [a.last.lat, a.last.lng], [a.last.lat, a.last.lng]);
-  const icon = useMemo(() => agentIcon(((a.agent.firstName || '')[0] || '') + ((a.agent.lastName || '')[0] || ''), a.status), [a.agent, a.status]);
+  // The Marker prop stays at the first position; later moves glide the Leaflet marker directly.
+  const [start] = useState(() => [a.last.lat, a.last.lng]);
+  const markerRef = useRef(null);
+  const raf = useRef(0);
+  const [now, setNow] = useState(Date.now());
+  const initials = ((a.agent.firstName || '')[0] || '') + ((a.agent.lastName || '')[0] || '');
+  const icon = useMemo(() => agentIcon(initials, a.status), [initials, a.status]);
   const label = { tracking: 'Tracking', signal_lost: 'Signal lost', off_duty: 'Off duty' }[a.status] || a.status;
+  const { lat, lng } = a.last;
+
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    const m = markerRef.current;
+    if (!m) return undefined;
+    const from = m.getLatLng();
+    if (from.lat === lat && from.lng === lng) return undefined;
+    cancelAnimationFrame(raf.current);
+    const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce || haversine([from.lat, from.lng], [lat, lng]) > 1000) { m.setLatLng([lat, lng]); return undefined; }
+    const t0 = performance.now();
+    const step = (t) => {
+      const k = Math.min(1, (t - t0) / GLIDE_MS);
+      m.setLatLng([from.lat + (lat - from.lat) * k, from.lng + (lng - from.lng) * k]);
+      if (k < 1) raf.current = requestAnimationFrame(step);
+    };
+    raf.current = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf.current);
+  }, [lat, lng]);
+
   return (
-    <Marker position={pos} icon={icon} zIndexOffset={selected ? 1000 : 500} ref={(m) => { registry.current['agent-' + a.agent.id] = m; }}>
+    <Marker position={start} icon={icon} zIndexOffset={selected ? 1000 : 500} ref={(m) => { markerRef.current = m; registry.current['agent-' + a.agent.id] = m; }}>
       <Tooltip direction="right">{agentName(a.agent)}</Tooltip>
       <Popup>
         <div className="mp-pop">
           <strong>{agentName(a.agent)}</strong>
           <span>{label}</span>
-          <span>Last seen {relTime(a.last.recordedAt)} ({fmtTime(a.last.recordedAt)})</span>
+          <span>Last seen {relTime(a.last.recordedAt, now)} ({fmtTime(a.last.recordedAt)})</span>
           {a.last.speed != null && <span>Speed {(a.last.speed * 3.6).toFixed(0)} km/h</span>}
           {a.last.battery != null && <span>Battery {Math.round(a.last.battery)}%</span>}
           <span>Today: {a.todayStops ?? 0} stops · {((a.todayDistanceM || 0) / 1000).toFixed(1)} km</span>
@@ -99,7 +145,7 @@ function AgentMarker({ a, selected, registry }) {
   );
 }
 
-function StopMarker({ s, n, ringColor, registry }) {
+const StopMarker = memo(function StopMarker({ s, n, ringColor, registry }) {
   const pos = useMemo(() => [s.lat, s.lng], [s.lat, s.lng]);
   const size = Math.round(Math.min(40, Math.max(24, 18 + Math.sqrt(s.durationS / 60) * 3.2)));
   const icon = useMemo(() => stopIcon(n, size, ringColor, !s.customer), [n, size, ringColor, s.customer]);
@@ -116,9 +162,9 @@ function StopMarker({ s, n, ringColor, registry }) {
       </Popup>
     </Marker>
   );
-}
+});
 
-function RouteLine({ route }) {
+const RouteLine = memo(function RouteLine({ route }) {
   const segs = useMemo(() => {
     const N = Math.min(5, Math.max(1, Math.floor(route.length / 2)));
     const size = Math.ceil((route.length - 1) / N);
@@ -130,10 +176,10 @@ function RouteLine({ route }) {
     return out;
   }, [route]);
   return segs.map((s, i) => <Polyline key={i} positions={s.part} pathOptions={{ color: '#1E5B43', weight: 5, opacity: s.o, lineJoin: 'round' }} />);
-}
+});
 
 export default function MapView(props) {
-  const { stores, agents, selectedAgent, track, stops, layers, armed, onMapClick, point, radius, movingId, onMoveRequest, onMoved, focus, fit, play, agentIndex } = props;
+  const { stores, agents, selectedAgent, track, stops, layers, armed, onMapClick, point, radius, movingId, onMoveRequest, onMoved, focus, fit, play, agentIndex, follow, onUserPan } = props;
   const registry = useRef({});
   const route = track?.route || [];
   const numbered = useMemo(() => {
@@ -143,12 +189,14 @@ export default function MapView(props) {
   const startIcon = useMemo(() => letterIcon('S', 'start'), []);
   const endIcon = useMemo(() => letterIcon('E', 'end'), []);
   const playIcon = useMemo(() => dotIcon(), []);
+  const followed = follow && selectedAgent ? agents.find((a) => String(a.agent.id) === String(selectedAgent)) : null;
   const showAgents = layers.agents ? agents.filter((a) => a.last && (a.status !== 'off_duty' || String(a.agent.id) === String(selectedAgent))) : [];
 
   return (
     <MapContainer center={DEFAULT_CENTER} zoom={14} className="mp-map" aria-label="Map of store locations and field agent positions" scrollWheelZoom>
       <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" attribution="&copy; OpenStreetMap contributors" maxZoom={19} />
-      <Controller armed={armed} onMapClick={onMapClick} focus={focus} fit={fit} registry={registry} />
+      <Controller armed={armed} onMapClick={onMapClick} focus={focus} fit={fit} registry={registry} onUserPan={onUserPan} />
+      <FollowAgent follow={!!followed} agent={followed} />
       {point && <Circle center={[point.lat, point.lng]} radius={radius} pathOptions={{ color: '#1E5B43', weight: 2, fillColor: '#1E5B43', fillOpacity: 0.12 }} />}
       {point && <Marker position={[point.lat, point.lng]} icon={letterIcon('+', 'pt')} interactive={false} />}
       {layers.route && route.length > 1 && <RouteLine route={route} />}
@@ -156,7 +204,7 @@ export default function MapView(props) {
       {layers.route && route.length > 1 && !(layers.agents && selectedAgent) && <Marker position={route[route.length - 1]} icon={endIcon} interactive={false} />}
       {layers.route && play && <Marker position={play} icon={playIcon} interactive={false} zIndexOffset={900} />}
       {layers.stores && stores.map((c) => (
-        <StoreMarker key={c.id} c={c} moving={movingId === c.id} onMoveRequest={() => onMoveRequest(c.id)} onMoved={onMoved} registry={registry} />
+        <StoreMarker key={c.id} c={c} moving={movingId === c.id} onMoveRequest={onMoveRequest} onMoved={onMoved} registry={registry} />
       ))}
       {layers.stops && numbered.map(({ s, n }) => (
         <StopMarker key={s.id} s={s} n={n} ringColor={selectedAgent ? null : RING[(agentIndex[s.agent.id] || 0) % RING.length]} registry={registry} />

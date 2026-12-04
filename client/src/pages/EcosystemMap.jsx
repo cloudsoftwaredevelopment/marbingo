@@ -1,15 +1,26 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import api, { apiError } from '../lib/api';
 import FilterPanel from './map/FilterPanel';
 import MapView from './map/MapView';
 import { Playback, Summary, Timeline, VisitsHere } from './map/Timeline';
 import DeviceLog, { DeviceAlerts } from './map/DeviceLog';
+import { appendPointsToTrack, mergeFetchedTrack, mergeLiveList, mergePointsIntoAgents, staleTracking } from './map/liveMerge';
+import { useLiveStream } from './map/useLiveStream';
 import { agentName, fmtYmd, hasLoc, todayYmd } from './map/util';
 import '../styles/forms.css';
 import '../styles/map.css';
 
 const list = (d, key) => (Array.isArray(d) ? d : d?.[key] || []);
+
+// Query params for the current filters (shared by the filter effect and the live refreshes).
+const trackParams = (x) => ({ agentId: x.agentId, date: x.date, from: x.timeFrom || undefined, to: x.timeTo || undefined });
+function stopParamsOf(x) {
+  const p = { agentId: x.agentId || undefined, from: x.date, to: x.date, timeFrom: x.timeFrom || undefined, timeTo: x.timeTo || undefined, minMinutes: x.minMinutes };
+  if (x.customerId) p.customerId = x.customerId;
+  else if (x.point) { p.near = `${x.point.lat},${x.point.lng}`; p.radius = x.radius; }
+  return p;
+}
 
 export default function EcosystemMap() {
   const [sp] = useSearchParams();
@@ -35,18 +46,149 @@ export default function EcosystemMap() {
   const [playPos, setPlayPos] = useState(null);
   const [fitted, setFitted] = useState(false);
 
-  // Live agents, every 30 s (paused while the tab is hidden).
-  useEffect(() => {
-    let live = true;
-    const load = () => {
-      if (document.hidden) return;
-      api.get('/tracking/live').then((r) => { if (live) setAgents(list(r.data, 'agents')); }).catch((e) => { if (live) setError(apiError(e).message); });
-    };
-    load();
-    const t = setInterval(load, 30000);
-    document.addEventListener('visibilitychange', load);
-    return () => { live = false; clearInterval(t); document.removeEventListener('visibilitychange', load); };
+  const [follow, setFollow] = useState(true);
+  useEffect(() => { setFollow(true); }, [f.agentId]);
+  const onUserPan = useCallback(() => setFollow(false), []);
+
+  // Refs let the stream handlers read current state without re-subscribing.
+  const agentsRef = useRef(agents);
+  agentsRef.current = agents;
+  const fRef = useRef(f);
+  fRef.current = f;
+
+  const loadLive = useCallback(() => {
+    if (document.hidden) return Promise.resolve(null);
+    return api.get('/tracking/live')
+      .then((r) => { const next = list(r.data, 'agents'); setAgents((prev) => mergeLiveList(prev, next)); return next; })
+      .catch((e) => { setError(apiError(e).message); return null; });
   }, []);
+
+  // Re-reads today's track without touching loading/fit, so the manager's pan and zoom stay.
+  const trackBusy = useRef(false);
+  const quietTrackRefresh = useCallback(() => {
+    const x = fRef.current;
+    if (!x.agentId || x.date !== todayYmd() || trackBusy.current) return;
+    trackBusy.current = true;
+    api.get('/tracking/track', { params: trackParams(x) })
+      .then((r) => {
+        const cur = fRef.current;
+        if (cur.agentId === x.agentId && cur.date === x.date && cur.timeFrom === x.timeFrom && cur.timeTo === x.timeTo) setTrack((prev) => mergeFetchedTrack(prev, r.data));
+      })
+      .catch(() => {})
+      .finally(() => { trackBusy.current = false; });
+  }, []);
+
+  // Points arrive in bursts; apply them in one pass every 250 ms.
+  const buffer = useRef([]);
+  const trackRef = useRef(track);
+  trackRef.current = track;
+  const flushTimer = useRef(null);
+  const lastUnknownLoad = useRef(0);
+  const unknownIds = useRef(new Set());
+  const deviceTimer = useRef(null);
+  const lastBigRefresh = useRef(0);
+  const connectedOnce = useRef(false);
+
+  // At most one stops reload per 15 s, with a trailing run so the last change of a burst isn't missed.
+  const stopsTimer = useRef(null);
+  const stopsLast = useRef(0);
+  const reloadStops = useCallback(() => {
+    stopsTimer.current = null;
+    stopsLast.current = Date.now();
+    const params = stopParamsOf(fRef.current);
+    api.get('/tracking/stops', { params })
+      .then((r) => { if (JSON.stringify(stopParamsOf(fRef.current)) === JSON.stringify(params)) setStops(list(r.data, 'stops')); })
+      .catch(() => {});
+  }, []);
+  const reloadStopsSoon = useCallback(() => {
+    if (stopsTimer.current) return;
+    stopsTimer.current = setTimeout(reloadStops, Math.max(0, 15000 - (Date.now() - stopsLast.current)));
+  }, [reloadStops]);
+
+  const flushPoints = useCallback(() => {
+    flushTimer.current = null;
+    const batch = buffer.current;
+    buffer.current = [];
+    const x = fRef.current;
+    const today = todayYmd();
+    let refresh = false;
+    let mine = false;
+    for (const p of batch) {
+      const known = agentsRef.current.some((a) => a.agent.id === p.agentId);
+      if (!known && !unknownIds.current.has(p.agentId) && Date.now() - lastUnknownLoad.current > 60000) {
+        lastUnknownLoad.current = Date.now();
+        loadLive().then((next) => { if (next && !next.some((a) => a.agent.id === p.agentId)) unknownIds.current.add(p.agentId); });
+      }
+      setAgents((prev) => mergePointsIntoAgents(prev, p.agentId, p.points).agents);
+      setTrack((t) => appendPointsToTrack(t, p.agentId, p.points, { date: x.date, timeFrom: x.timeFrom, timeTo: x.timeTo, today }));
+      if (String(p.agentId) === String(x.agentId)) { mine = true; refresh = refresh || p.more; }
+    }
+    // A long session piles up local points: swap in the server's thinned track, at most once a minute.
+    const big = mine && (trackRef.current?.points?.length || 0) > 3000 && Date.now() - lastBigRefresh.current > 60000;
+    if (big) lastBigRefresh.current = Date.now();
+    if (refresh || big) quietTrackRefresh();
+  }, [loadLive, quietTrackRefresh]);
+
+  const onEvent = useCallback(({ event, data }) => {
+    if (event === 'ready') {
+      // Catch up on anything missed while disconnected (the first connect follows the page's own load).
+      loadLive();
+      quietTrackRefresh();
+      if (connectedOnce.current) reloadStopsSoon();
+      connectedOnce.current = true;
+      return;
+    }
+    if (event === 'points') {
+      if (!data || !Array.isArray(data.points)) return;
+      buffer.current.push(data);
+      if (!flushTimer.current) flushTimer.current = setTimeout(flushPoints, 250);
+      return;
+    }
+    if (event === 'device') {
+      clearTimeout(deviceTimer.current);
+      deviceTimer.current = setTimeout(loadLive, 2000);
+      return;
+    }
+    if (event === 'stops') {
+      if (!data) return;
+      if (data.day === todayYmd()) setAgents((prev) => prev.map((a) => (a.agent.id === data.agentId ? { ...a, todayStops: data.count } : a)));
+      const x = fRef.current;
+      if ((!x.agentId || String(x.agentId) === String(data.agentId)) && data.day === x.date) reloadStopsSoon();
+    }
+  }, [loadLive, quietTrackRefresh, flushPoints, reloadStopsSoon]);
+
+  const live = useLiveStream({ onEvent });
+  useEffect(() => () => { clearTimeout(flushTimer.current); clearTimeout(deviceTimer.current); clearTimeout(stopsTimer.current); }, []);
+
+  // Live agents: load now and when the tab comes back. A (re)connect reloads them through 'ready'.
+  useEffect(() => {
+    loadLive();
+    document.addEventListener('visibilitychange', loadLive);
+    return () => document.removeEventListener('visibilitychange', loadLive);
+  }, [loadLive]);
+  // Safety-net poll, slower while the stream is healthy.
+  useEffect(() => {
+    const t = setInterval(loadLive, live === 'live' ? 60000 : 30000);
+    return () => clearInterval(t);
+  }, [live, loadLive]);
+
+  // Big tracks and missed points: re-sync every 5 min while live.
+  useEffect(() => {
+    if (live !== 'live') return undefined;
+    const t = setInterval(quietTrackRefresh, 300000);
+    return () => clearInterval(t);
+  }, [live, quietTrackRefresh]);
+
+  // A "tracking" agent with an old last point means we missed something: ask the server.
+  useEffect(() => {
+    let lastKick = 0;
+    const t = setInterval(() => {
+      if (Date.now() - lastKick < 30000 || !staleTracking(agentsRef.current, Date.now())) return;
+      lastKick = Date.now();
+      loadLive();
+    }, 15000);
+    return () => clearInterval(t);
+  }, [loadLive]);
 
   const loadStores = useCallback(() => {
     api.get('/customers').then((r) => setCustomers(list(r.data, 'customers'))).catch((e) => setError(apiError(e).message));
@@ -72,15 +214,13 @@ export default function EcosystemMap() {
     let live = true;
     setLoading(true);
     setError('');
-    const time = { from: f.timeFrom || undefined, to: f.timeTo || undefined };
-    const stopParams = { agentId: f.agentId || undefined, from: f.date, to: f.date, timeFrom: f.timeFrom || undefined, timeTo: f.timeTo || undefined, minMinutes: f.minMinutes };
-    if (f.customerId) stopParams.customerId = f.customerId;
-    else if (f.point) { stopParams.near = `${f.point.lat},${f.point.lng}`; stopParams.radius = f.radius; }
-    const trackReq = f.agentId ? api.get('/tracking/track', { params: { agentId: f.agentId, date: f.date, ...time } }) : Promise.resolve({ data: null });
+    const trackReq = f.agentId ? api.get('/tracking/track', { params: trackParams(f) }) : Promise.resolve({ data: null });
+    const stopParams = stopParamsOf(f);
     Promise.all([trackReq, api.get('/tracking/stops', { params: stopParams })])
       .then(([t, s]) => {
         if (!live) return;
-        setTrack(t.data);
+        // Same agent and day without a time clip: keep live points that arrived while this loaded.
+        setTrack((prev) => (f.timeFrom || f.timeTo ? t.data : mergeFetchedTrack(prev, t.data)));
         setStops(list(s.data, 'stops'));
         const r = t.data?.route;
         if (r && r.length) setFit({ bounds: r });
@@ -142,13 +282,20 @@ export default function EcosystemMap() {
   const single = !!f.agentId;
   const hasFilter = !!(f.customerId || f.point);
   const empty = !loading && !error && single && !stops.length && !(track?.points?.length);
+  const liveState = live === 'live' ? 'live' : live === 'paused' || live === 'stopped' ? 'paused' : 'reconnecting';
+  const liveLabel = { live: 'Live', reconnecting: 'Reconnecting…', paused: 'Paused' }[liveState]; // the dot is CSS
+  const canFollow = single && f.date === todayYmd();
   const mapStores = f.customerId ? located : located;
 
   return (
     <div className="page-col mp-page">
       <header className="page-head">
         <p className="eyebrow">Field sales</p>
-        <h1 className="page-title">Ecosystem Map</h1>
+        <div className="mp-titlebar">
+          <h1 className="page-title">Ecosystem Map</h1>
+          <span role="status" className={'mp-live ' + liveState}><span className="mp-live-dot" aria-hidden="true" />{liveLabel}</span>
+          {canFollow && <button type="button" className="mp-follow" aria-pressed={follow} onClick={() => setFollow((v) => !v)}>Follow</button>}
+        </div>
       </header>
       {toast && <div role="status" className="banner-ok"><span>{toast}</span></div>}
       {error && <div role="alert" className="banner-err">{error}</div>}
@@ -171,7 +318,7 @@ export default function EcosystemMap() {
           {!single && <DeviceAlerts agents={agents} onPick={(id) => set({ agentId: String(id) })} />}
           {single && track && <Summary track={track} />}
           {single && <DeviceLog log={deviceLog} />}
-          {single && track && <Playback track={track} onPos={setPlayPos} />}
+          {single && track && <Playback track={track} onPos={setPlayPos} resetKey={[f.agentId, f.date, f.timeFrom, f.timeTo].join('|')} />}
           {single && <Timeline stops={stops} track={track} onFocus={doFocus} />}
           {!single && hasFilter && <VisitsHere stops={stops} />}
           {unplaced.length > 0 && (
@@ -192,7 +339,7 @@ export default function EcosystemMap() {
         <div className="mp-mapbox">
           <MapView stores={mapStores} agents={agents} selectedAgent={f.agentId} track={single ? track : null} stops={stops}
             layers={layers} armed={!!armed} onMapClick={onMapClick} point={f.point} radius={f.radius} movingId={movingId}
-            onMoveRequest={toggleMove} onMoved={onMoved} focus={focus} fit={fit} play={single ? playPos : null} agentIndex={agentIndex} />
+            onMoveRequest={toggleMove} onMoved={onMoved} focus={focus} fit={fit} play={single ? playPos : null} agentIndex={agentIndex} follow={follow && canFollow} onUserPan={onUserPan} />
         </div>
       </div>
     </div>

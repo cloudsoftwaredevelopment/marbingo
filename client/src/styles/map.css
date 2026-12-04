@@ -63,3 +63,17 @@
 .dl-seg.warn, .dl-dot.warn { background: var(--warn); }
 .dl-seg.off, .dl-dot.off { background: #2F6FA3; }
 .dl-seg.muted, .dl-dot.muted { background: var(--muted); }
+
+/* Live status next to the page title and the Follow toggle */
+.mp-titlebar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.mp-titlebar .page-title { margin: 0; }
+.mp-live { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; border-radius: var(--r-pill); border: 1px solid var(--line); background: var(--surface); color: var(--muted); font: 500 13px var(--font-sans); }
+.mp-live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dashed); }
+.mp-live.live { color: var(--accent-dark); background: var(--accent-tint); border-color: var(--accent-tint-border); }
+.mp-live.live .mp-live-dot { background: var(--accent); }
+.mp-live.reconnecting { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-bg); }
+.mp-live.reconnecting .mp-live-dot { background: var(--warn); }
+.mp-live.paused .mp-live-dot { background: var(--dashed); }
+.mp-follow { min-height: 32px; padding: 0 12px; border: 1px solid var(--input-border); border-radius: var(--r-pill); background: var(--surface); color: var(--ink); font: 500 13px var(--font-sans); cursor: pointer; }
+.mp-follow:hover { background: var(--ground); }
+.mp-follow[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
