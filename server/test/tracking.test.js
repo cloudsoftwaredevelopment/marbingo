@@ -121,6 +121,18 @@ test('summarise counts distance while moving and stopped time from stops', () =>
   assert.equal(sum.stoppedS, stops[0].durationS + stops[1].durationS);
   assert.ok(Math.abs(sum.distanceM - 548) < 60, `distance ${sum.distanceM}`);
   assert.ok(sum.movingS > 0);
+  assert.equal(sum.trafficS, 0);
+});
+
+test('summarise counts a traffic stop as moving time, not stopped time', () => {
+  const pts = walk();
+  const stops = T.detectStops(pts);
+  const plain = T.summarise(pts, stops);
+  const withTraffic = T.summarise(pts, [{ ...stops[0], kind: 'traffic' }, stops[1]]);
+  assert.equal(withTraffic.stoppedS, stops[1].durationS);
+  assert.equal(withTraffic.trafficS, stops[0].durationS);
+  assert.ok(withTraffic.movingS > plain.movingS);
+  assert.ok(withTraffic.distanceM >= plain.distanceM);
 });
 
 test('osrm falls back to raw geometry when OSRM_URL is unset', async () => {

@@ -3,7 +3,8 @@ import { Circle, MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip, useM
 import 'leaflet/dist/leaflet.css';
 import { Link } from 'react-router-dom';
 import api from '../../lib/api';
-import { agentIcon, dotIcon, letterIcon, stopIcon, storeIcon } from './icons';
+import { agentIcon, dotIcon, letterIcon, stopIcon, storeIcon, trafficIcon } from './icons';
+import { isTraffic, numberStops, trafficHeadline } from './stopFold';
 import { RING, agentName, fmtDay, fmtDur, fmtTime, haversine, relTime, storeInitials } from './util';
 
 export const DEFAULT_CENTER = [9.3105, 123.3070]; // Dumaguete City
@@ -145,19 +146,45 @@ function AgentMarker({ a, selected, registry }) {
   );
 }
 
-const StopMarker = memo(function StopMarker({ s, n, ringColor, registry }) {
-  const pos = useMemo(() => [s.lat, s.lng], [s.lat, s.lng]);
-  const size = Math.round(Math.min(40, Math.max(24, 18 + Math.sqrt(s.durationS / 60) * 3.2)));
-  const icon = useMemo(() => stopIcon(n, size, ringColor, !s.customer), [n, size, ringColor, s.customer]);
+function TrafficVerdict({ s, onLabel }) {
+  const headline = trafficHeadline(s);
+  if (!headline) return null;
+  const reasons = (s.reasons || []).filter((r) => r.code !== 'manager_label');
   return (
-    <Marker position={pos} icon={icon} zIndexOffset={200} ref={(m) => { registry.current['stop-' + s.id] = m; }}>
+    <div className="mp-verdict">
+      <span className={'mp-verdict-head' + (isTraffic(s) ? ' traffic' : '')}>{headline}</span>
+      {reasons.length > 0 && (
+        <ul className="mp-reasons">{reasons.slice(0, 5).map((r) => <li key={r.code}>{r.text}</li>)}</ul>
+      )}
+      {onLabel && (
+        s.label ? (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => onLabel(s, null)}>Undo the correction</button>
+        ) : (
+          <div className="mp-row">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => onLabel(s, 'traffic')}>This was traffic</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => onLabel(s, 'stop')}>This was a real stop</button>
+          </div>
+        )
+      )}
+    </div>
+  );
+}
+
+const StopMarker = memo(function StopMarker({ s, n, ringColor, registry, onLabel }) {
+  const pos = useMemo(() => [s.lat, s.lng], [s.lat, s.lng]);
+  const traffic = isTraffic(s);
+  const size = Math.round(Math.min(40, Math.max(24, 18 + Math.sqrt(s.durationS / 60) * 3.2)));
+  const icon = useMemo(() => (traffic ? trafficIcon(ringColor) : stopIcon(n, size, ringColor, !s.customer)), [traffic, n, size, ringColor, s.customer]);
+  return (
+    <Marker position={pos} icon={icon} zIndexOffset={traffic ? 100 : 200} ref={(m) => { registry.current['stop-' + s.id] = m; }}>
       <Popup>
         <div className="mp-pop">
-          <strong>{s.customer ? s.customer.name : 'Unlisted place'}</strong>
+          <strong>{traffic ? 'Likely stuck in traffic' : s.customer ? s.customer.name : 'Unlisted place'}</strong>
           <span>{agentName(s.agent)}</span>
           <span>{fmtTime(s.startedAt)} – {fmtTime(s.endedAt)}</span>
           <span>{fmtDur(s.durationS)}</span>
           {s.customer && s.agent && <Link to={`/visits?agentId=${s.agent.id}&customerId=${s.customer.id}&from=${s.day}&to=${s.day}`}>Visit photos</Link>}
+          <TrafficVerdict s={s} onLabel={onLabel} />
         </div>
       </Popup>
     </Marker>
@@ -179,13 +206,10 @@ const RouteLine = memo(function RouteLine({ route }) {
 });
 
 export default function MapView(props) {
-  const { stores, agents, selectedAgent, track, stops, layers, armed, onMapClick, point, radius, movingId, onMoveRequest, onMoved, focus, fit, play, agentIndex, follow, onUserPan } = props;
+  const { stores, agents, selectedAgent, track, stops, layers, armed, onMapClick, point, radius, movingId, onMoveRequest, onMoved, focus, fit, play, agentIndex, follow, onUserPan, onLabel } = props;
   const registry = useRef({});
   const route = track?.route || [];
-  const numbered = useMemo(() => {
-    const cnt = {};
-    return stops.map((s) => { const k = s.agent.id + '|' + s.day; cnt[k] = (cnt[k] || 0) + 1; return { s, n: cnt[k] }; });
-  }, [stops]);
+  const numbered = useMemo(() => numberStops(stops), [stops]);
   const startIcon = useMemo(() => letterIcon('S', 'start'), []);
   const endIcon = useMemo(() => letterIcon('E', 'end'), []);
   const playIcon = useMemo(() => dotIcon(), []);
@@ -207,7 +231,7 @@ export default function MapView(props) {
         <StoreMarker key={c.id} c={c} moving={movingId === c.id} onMoveRequest={onMoveRequest} onMoved={onMoved} registry={registry} />
       ))}
       {layers.stops && numbered.map(({ s, n }) => (
-        <StopMarker key={s.id} s={s} n={n} ringColor={selectedAgent ? null : RING[(agentIndex[s.agent.id] || 0) % RING.length]} registry={registry} />
+        <StopMarker key={s.id} s={s} n={n} ringColor={selectedAgent ? null : RING[(agentIndex[s.agent.id] || 0) % RING.length]} registry={registry} onLabel={onLabel} />
       ))}
       {showAgents.map((a) => <AgentMarker key={a.agent.id} a={a} selected={String(a.agent.id) === String(selectedAgent)} registry={registry} />)}
     </MapContainer>

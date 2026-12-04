@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { foldTimeline, isTraffic } from './stopFold';
 import { agentName, fmtDur, fmtKm, fmtTime, travelDistance } from './util';
 
 export function Summary({ track }) {
   const s = track?.summary;
   if (!s) return null;
   const items = [['Distance', fmtKm(s.distanceM)], ['Moving', fmtDur(s.movingS)], ['Stopped', fmtDur(s.stoppedS)], ['Stops', s.stops], ['Stores visited', s.storesVisited]];
+  if (s.trafficS > 0) items.splice(2, 0, ['In traffic', fmtDur(s.trafficS)]);
   return (
     <section className="card mp-summary" aria-label="Day summary">
       <div className="mp-stats">
@@ -71,26 +73,26 @@ export function Playback({ track, onPos, resetKey }) {
   );
 }
 
+// Stops classified as traffic don't get a row of their own: their time shows on the Travel line.
 export function Timeline({ stops, track, onFocus }) {
-  const rows = useMemo(() => {
-    const out = [];
-    stops.forEach((s, idx) => {
-      if (idx > 0) {
-        const p = stops[idx - 1];
-        const mins = Math.max(0, Math.round((new Date(s.startedAt) - new Date(p.endedAt)) / 60000));
-        out.push({ type: 'travel', key: 't' + s.id, from: [p.lat, p.lng], to: [s.lat, s.lng], m: travelDistance(track?.route, [p.lat, p.lng], [s.lat, s.lng]), mins });
-      }
-      out.push({ type: 'stop', key: 's' + s.id, s, n: idx + 1 });
-    });
-    return out;
-  }, [stops, track]);
+  const rows = useMemo(() => foldTimeline(stops).map((r) => (r.type !== 'travel' ? r : {
+    ...r, from: [r.from.lat, r.from.lng], to: [r.to.lat, r.to.lng],
+    m: travelDistance(track?.route, [r.from.lat, r.from.lng], [r.to.lat, r.to.lng]),
+  })), [stops, track]);
 
   if (!stops.length) return null;
   return (
     <section className="card mp-timeline" aria-label="Timeline">
       <h3 className="h2" style={{ fontSize: 16, marginBottom: 8 }}>Timeline</h3>
       <ol className="mp-list">
-        {rows.map((r) => r.type === 'stop' ? (
+        {rows.map((r) => r.type === 'traffic' ? (
+          <li key={r.key}>
+            <button type="button" className="mp-rowbtn travel" onClick={() => onFocus({ key: 'stop-' + r.s.id, pos: [r.s.lat, r.s.lng] })}>
+              <span className="mp-line" aria-hidden="true" />
+              <span className="hint">In traffic · {fmtTime(r.s.startedAt)} · {fmtDur(r.s.durationS)}</span>
+            </button>
+          </li>
+        ) : r.type === 'stop' ? (
           <li key={r.key}>
             <button type="button" className="mp-rowbtn" onClick={() => onFocus({ key: 'stop-' + r.s.id, pos: [r.s.lat, r.s.lng] })}>
               <span className={'mp-num' + (r.s.customer ? '' : ' amber')} aria-hidden="true">{r.n}</span>
@@ -105,7 +107,10 @@ export function Timeline({ stops, track, onFocus }) {
           <li key={r.key}>
             <button type="button" className="mp-rowbtn travel" onClick={() => onFocus({ key: null, bounds: [r.from, r.to] })}>
               <span className="mp-line" aria-hidden="true" />
-              <span className="hint">Travel · {r.m >= 1000 ? fmtKm(r.m) : Math.round(r.m) + ' m'} · {r.mins} min</span>
+              <span className="hint">
+                Travel · {r.m >= 1000 ? fmtKm(r.m) : Math.round(r.m) + ' m'} · {r.mins} min
+                {r.trafficS > 0 && ` (${fmtDur(r.trafficS)} in traffic)`}
+              </span>
             </button>
           </li>
         ))}
@@ -115,8 +120,8 @@ export function Timeline({ stops, track, onFocus }) {
 }
 
 export function VisitsHere({ stops }) {
-  if (!stops.length) return null;
-  const list = [...stops].reverse();
+  const list = stops.filter((s) => !isTraffic(s)).reverse();
+  if (!list.length) return null;
   return (
     <section className="card mp-timeline" aria-label="Visits here">
       <h3 className="h2" style={{ fontSize: 16, marginBottom: 8 }}>Visits here</h3>

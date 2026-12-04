@@ -68,10 +68,15 @@ export default [
         'The route is drawn on the map and the panel fills with the day\'s details.'
       ] },
       { type: 'h', text: 'Day summary' },
-      { type: 'p', text: 'The summary card shows **Distance**, **Moving**, **Stopped**, **Stops** and **Stores visited**, plus when the agent was first and last seen that day.' },
+      { type: 'p', text: 'The summary card shows **Distance**, **Moving**, **In traffic** (when there was any), **Stopped**, **Stops** and **Stores visited**, plus when the agent was first and last seen that day.' },
       { type: 'h', text: 'Timeline' },
       { type: 'p', text: 'The **Timeline** lists each stop in order with the arrival and leaving time and how long it lasted, with a **Travel** line between stops showing distance and minutes. A stop at a known store shows a **Store** badge and the store name. A stop that is not near any store shows **Unlisted** and the name "Unlisted place". Tap a row to zoom the map to it.' },
       { type: 'note', text: 'A stop is counted when the agent stays put for at least the **Min stop** time (3 minutes by default). Change **Min stop** to 1, 5, 10 or 15 minutes to ignore or include short stops. A stop is matched to a store when it is within about 75 metres of the store pin, so a store with no pin, or a wrong pin, shows as **Unlisted**.' },
+      { type: 'h', text: 'Stuck in traffic' },
+      { type: 'p', text: 'A stop that looks like traffic shows as a small **grey car** instead of a numbered circle. It is not counted as a stop: in the Timeline its minutes appear on the **Travel** line, for example "Travel · 3.2 km · 18 min (6 min in traffic)". Click any stop to see **Likely traffic** or **Real stop** with a percentage and the reasons, such as "Arrived and left at driving speed" or "Moved around in different directions (walking)".' },
+      { type: 'p', text: 'The guess uses the truck\'s own path: arriving and leaving at driving speed in the same direction and inching forward points to traffic; standing still for a long time or walking around points to a real stop. A stop at a store, or with a visit photo, order or truck sale, is always a real stop.' },
+      { type: 'p', text: 'If the guess is wrong, click **This was traffic** or **This was a real stop** in the stop\'s window. Your correction is kept, and places marked before (a busy junction, a regular customer) are guessed better next time. **Undo the correction** removes it.' },
+      { type: 'note', text: 'Only tablets on app 0.10 or newer send speed and direction. Stops from older tablets show "traffic unknown" and are never marked as traffic.' },
       { type: 'h', text: 'Play route' },
       { type: 'p', text: 'The **Play route** card replays the day. Tap **Play** (it becomes **Pause**), drag the slider to jump to a time, and choose a speed from ×30 to ×300. A marker moves along the map and the clock shows the time of that point.' },
       { type: 'tip', text: 'No data? A message says "No GPS data" for that agent and day. It could be a day off, or the tablet had no location that day. Check the [[map-device-log|Device log]].' }
