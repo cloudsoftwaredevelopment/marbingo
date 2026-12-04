@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import ph.marbingo.core.net.ApiClient
 import ph.marbingo.field.data.*
 import ph.marbingo.field.data.db.AppDatabase
+import ph.marbingo.field.sync.ResumeSyncGate
 import ph.marbingo.field.sync.SyncEngine
 import ph.marbingo.field.sync.SyncScheduler
 import ph.marbingo.field.sync.SyncTrigger
@@ -66,7 +67,11 @@ class AppGraph(context: Context) {
         )
     }
     val update: UpdateRepository get() = updateImpl
-    val sync: SyncRepository by lazy { SyncRepositoryImpl(db, scheduler) }
+    /** One per process, so rotation and the cold start don't each trigger a resume sync. */
+    private val resumeGate = ResumeSyncGate()
+    val sync: SyncRepository by lazy {
+        SyncRepositoryImpl(db, scheduler, resumeGate) { !tokenStore.accessToken.isNullOrBlank() }
+    }
     val printer: PrinterRepository by lazy { PrinterRepositoryImpl(appContext, db.customers()) }
 
     /** Called from Application.onCreate: check for updates, and resume periodic sync when already signed in. */
@@ -76,6 +81,7 @@ class AppGraph(context: Context) {
         if (!tokenStore.accessToken.isNullOrBlank()) {
             scheduler.start()
             scheduler.syncNow()
+            resumeGate.markRan()
             appScope.launch { tracking.ensureScheduled() }
         }
     }

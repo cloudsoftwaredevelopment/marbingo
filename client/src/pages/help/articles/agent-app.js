@@ -62,7 +62,7 @@ export default [
       { type: 'h', text: 'Signing out' },
       { type: 'p', text: 'You normally do not need to sign out. If you do, go to **Settings** and tap **Sign out**. If some orders or stores have not synced yet, the app stops you and asks **Sign out?** with the message that they have not synced and you would lose them.' },
       { type: 'list', items: [
-        'Tap **Stay signed in** to keep them. Connect to the internet and tap **Sync now** on Home, then try again.',
+        'Tap **Stay signed in** to keep them. Connect to the internet and pull down on Home to retry right away, then try again.',
         'Tap **Sign out anyway** only if you are sure. Anything not synced is lost.',
       ] },
     ],
@@ -128,7 +128,7 @@ export default [
       { type: 'h', text: 'Cards on Home' },
       { type: 'list', items: [
         '**New order** button: start taking an order at a store.',
-        'Sync card: shows **Syncing…**, **Synced** with how long ago, or **Not synced yet**. It also says how many orders or stores are waiting to sync. Tap **Sync now** to send them right away.',
+        'Sync card: shows **Syncing…**, **Synced** with how long ago, or **Not synced yet**. It also says how many orders or stores are waiting to sync. Orders, stores and photos send by themselves when there is signal. To retry right away, pull down on Home.',
         'Location card: shows **Sharing location** with the last fix, **Off duty** with the next start time, or a red **Location sharing is off. Tap to fix.** See [[app-gps-off|Fix the red location banner]].',
         'Truck card (truck agents only): see [[app-sell-from-truck|Sell from truck]].',
         '**Today\'s orders** (or **Today\'s orders and sales** for truck agents): the orders you took today. Empty list says **No orders today yet**.',
@@ -237,7 +237,7 @@ export default [
       { type: 'p', text: 'Tap an order to see its timeline: **Ordered**, **Received by the shop**, **Awaiting delivery**, then **Delivered**. Tap **View slip** to print or share it.' },
       { type: 'h', text: 'Cancel an order' },
       { type: 'p', text: 'While an order is **Pending** you can tap **Cancel order**, type a **Reason**, and confirm with **Cancel order** again. Once delivered it cannot be cancelled here.' },
-      { type: 'tip', text: 'Tap **Sync now** on Home to push waiting orders immediately when you get signal. Delivery status appears after the next sync.' },
+      { type: 'tip', text: 'Orders, stores and photos send by themselves when there is signal. To retry right away, pull down on Home. Delivery status appears after the next sync.' },
       { type: 'note', text: 'Stock and the sale are only counted when the office delivers the order, not when you take it.' },
     ],
   },
@@ -329,7 +329,7 @@ export default [
     blocks: [
       { type: 'steps', items: [
         'Check the tablet has internet: open a web page in Chrome.',
-        'In the app, go to Home and tap **Sync now**.',
+        'In the app, go to Home and pull down to retry right away.',
         'Wait for **Syncing…** to end. It should change to **Synced** with a time.',
         'Open **Orders** and tap the **Waiting to sync** filter. If the list is empty, everything is sent.',
       ] },

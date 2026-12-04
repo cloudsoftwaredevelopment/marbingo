@@ -4,9 +4,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.onStart
 import ph.marbingo.field.data.db.AppDatabase
+import ph.marbingo.field.sync.ResumeSyncGate
 import ph.marbingo.field.sync.SyncTrigger
 
-class SyncRepositoryImpl(private val db: AppDatabase, private val trigger: SyncTrigger) : SyncRepository {
+class SyncRepositoryImpl(
+    private val db: AppDatabase,
+    private val trigger: SyncTrigger,
+    private val gate: ResumeSyncGate = ResumeSyncGate(),
+    private val signedIn: () -> Boolean = { true },
+) : SyncRepository {
     override val status: Flow<SyncStatus> = combine(
         db.syncMeta().observe(),
         db.orders().waitingCount(),
@@ -19,4 +25,6 @@ class SyncRepositoryImpl(private val db: AppDatabase, private val trigger: SyncT
     }.combine(db.visits().waitingPhotos()) { s, photos -> s.copy(waitingPhotos = photos) }
 
     override fun syncNow() = trigger.syncNow()
+
+    override fun syncOnResume() { if (signedIn() && gate.shouldRun()) trigger.syncNow() }
 }

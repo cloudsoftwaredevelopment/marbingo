@@ -5,7 +5,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -52,8 +51,6 @@ class HomeViewModel(private val deps: UiDeps) : ViewModel() {
 
     private val _refreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
-
-    fun syncNow() = deps.sync.syncNow()
 
     fun refresh() {
         if (_refreshing.value) return
@@ -109,7 +106,7 @@ fun HomeScreen(vm: HomeViewModel, nav: NavController) {
                 truck?.let { t ->
                     item { TruckCard(t, onSell = { nav.navigate(Routes.TRUCK_SALE) }, onStock = { nav.navigate(Routes.TRUCK_STOCK) }) }
                 }
-                item { SyncCard(sync, onSync = vm::syncNow) }
+                item { SyncCard(sync) }
                 item {
                     PrimaryButton(
                         "New order",
@@ -132,7 +129,7 @@ fun HomeScreen(vm: HomeViewModel, nav: NavController) {
 }
 
 @Composable
-fun SyncCard(status: SyncStatus, onSync: () -> Unit, modifier: Modifier = Modifier) {
+fun SyncCard(status: SyncStatus, modifier: Modifier = Modifier) {
     val sum = syncSummary(status)
     MbCard(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -156,11 +153,6 @@ fun SyncCard(status: SyncStatus, onSync: () -> Unit, modifier: Modifier = Modifi
                     )
                 }
             }
-            Spacer(Modifier.width(12.dp))
-            SecondaryButton(
-                "Sync now", onSync, enabled = !status.running,
-                icon = { Icon(Icons.Filled.Sync, contentDescription = null) },
-            )
         }
     }
 }

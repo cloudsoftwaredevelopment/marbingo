@@ -122,7 +122,9 @@ class FakeSync(initial: SyncStatus = SyncStatus(null, 0, 0, false, null)) : Sync
     val state = MutableStateFlow(initial)
     var syncCalls = 0
     override val status: Flow<SyncStatus> = state
+    var resumeCalls = 0
     override fun syncNow() { syncCalls++ }
+    override fun syncOnResume() { resumeCalls++ }
 }
 
 class FakePrinter : PrinterRepository {

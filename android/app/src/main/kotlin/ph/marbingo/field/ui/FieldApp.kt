@@ -61,7 +61,10 @@ fun FieldApp(depsOverride: UiDeps? = null) {
             // Back from the "allow installs" settings screen: continue a waiting update.
             val lifecycle = LocalLifecycleOwner.current.lifecycle
             LaunchedEffect(deps, lifecycle) {
-                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { deps.update.recheckPermission() }
+                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    deps.sync.syncOnResume() // first: recheckPermission() may run a whole download
+                    deps.update.recheckPermission()
+                }
             }
 
             UpdateGate {
