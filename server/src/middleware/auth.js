@@ -12,6 +12,8 @@ async function authenticate(req, res, next) {
     if (!user || !user.active) return res.status(401).json({ error: 'Account not available.' });
     if ((payload.tv || 0) !== user.tokenVersion) return res.status(401).json({ error: 'Session expired.' });
     req.user = user;
+    req.tokenExp = payload.exp ? payload.exp * 1000 : null;
+    req.tokenTv = payload.tv || 0;
     next();
   } catch {
     res.status(401).json({ error: 'Session expired.' });

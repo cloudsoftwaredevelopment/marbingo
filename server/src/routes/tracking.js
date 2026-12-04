@@ -6,6 +6,7 @@ const { parseIso, startOfDay } = require('../lib/periods');
 const T = require('../lib/tracking');
 const D = require('../lib/deviceEvents');
 const { matchTrack } = require('../lib/osrm');
+const { hub, buildPointsPayload, createStreamHandler } = require('../lib/liveHub');
 
 router.use(authenticate);
 
@@ -66,7 +67,11 @@ function scheduleRecompute(agentId, day) {
   if (timers.has(key)) return;
   const timer = setTimeout(() => {
     timers.delete(key);
-    recomputeDay(agentId, day).catch((e) => console.error('recomputeDay failed', e));
+    recomputeDay(agentId, day)
+      // Only upload-driven recomputes are announced. Reads (ensureFresh) stay silent, so a map that
+      // reloads its stops on this event can't keep the server recomputing in a loop.
+      .then((count) => { try { hub.publish('stops', { agentId, day, count }); } catch (e) { console.error('live publish failed', e); } })
+      .catch((e) => console.error('recomputeDay failed', e));
   }, RECOMPUTE_MS);
   timer.unref();
   timers.set(key, timer);
@@ -122,6 +127,10 @@ router.post('/points', uploaders, wrap(async (req, res) => {
     for (const day of days) scheduleRecompute(req.user.id, day);
   }
   res.json({ accepted: created, duplicates: valid.length - created, rejected: list.length - valid.length });
+  // After the response: a live-map problem must never change what the tablet sees.
+  if (created && req.user.role === 'AGENT') {
+    try { hub.publish('points', buildPointsPayload(req.user.id, valid)); } catch (e) { console.error('live publish failed', e); }
+  }
 }));
 
 router.post('/events', uploaders, wrap(async (req, res) => {
@@ -136,15 +145,23 @@ router.post('/events', uploaders, wrap(async (req, res) => {
     if (r.event) valid.push({ ...r.event, agentId: req.user.id, detail: r.event.detail ?? undefined });
   }
   // The tablet's clock is off: note it (at most hourly), since its timestamps are then off too.
+  let wrote = false;
   const skew = D.clockSkew(req.body.sentAt, now);
   if (skew !== null) {
     const recent = await prisma.deviceEvent.findFirst({
       where: { agentId: req.user.id, type: 'clock_skew', at: { gt: new Date(now.getTime() - 3600000) } }, select: { id: true },
     });
-    if (!recent) await prisma.deviceEvent.create({ data: { agentId: req.user.id, type: 'clock_skew', at: now, detail: { shiftMs: skew } } });
+    if (!recent) {
+      await prisma.deviceEvent.create({ data: { agentId: req.user.id, type: 'clock_skew', at: now, detail: { shiftMs: skew } } });
+      wrote = true;
+    }
   }
   const created = valid.length ? (await prisma.deviceEvent.createMany({ data: valid, skipDuplicates: true })).count : 0;
+  if (created > 0) wrote = true;
   res.json({ accepted: created, duplicates: valid.length - created, rejected: list.length - valid.length });
+  if (wrote && req.user.role === 'AGENT') {
+    try { hub.publish('device', { agentId: req.user.id }); } catch (e) { console.error('live publish failed', e); }
+  }
 }));
 
 router.post('/consent', uploaders, wrap(async (req, res) => {
@@ -195,6 +212,10 @@ router.get('/live', manager, wrap(async (req, res) => {
 }));
 
 // ---- device log ------------------------------------------------------------
+
+// Live stream for the Ecosystem Map (SSE). A plain handler: wrap() would try to send JSON after headers.
+const streamHandler = createStreamHandler({ hub, prisma });
+router.get('/stream', manager, streamHandler);
 
 router.get('/device-log', manager, wrap(async (req, res) => {
   const agentId = Number(req.query.agentId);
