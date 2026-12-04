@@ -1,6 +1,7 @@
 package ph.marbingo.field.data
 
 import androidx.room.withTransaction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -11,6 +12,7 @@ import ph.marbingo.core.model.DiscardedDto
 import ph.marbingo.core.model.LoginRequest
 import ph.marbingo.core.model.SignOutErrorDto
 import ph.marbingo.core.model.SignOutRequest
+import ph.marbingo.core.model.TabletSessionRequest
 import ph.marbingo.core.net.ApiClient
 import ph.marbingo.core.net.ApiErrors
 import ph.marbingo.core.net.MarbingoApi
@@ -95,11 +97,27 @@ class AuthRepositoryImpl(
             tokens.shopName = tokens.shopName ?: "Marbingo"
         }
 
+        reportSession()
         trigger.start()
         // First full sync inline so the catalog is ready; failures are fine, the worker retries.
         try { engine.run() } catch (_: Exception) {}
         try { hooks.afterSignIn() } catch (_: Exception) {}
         return currentSession() ?: throw UserFacingException("Couldn't sign in. Try again.")
+    }
+
+    override suspend fun reportSession() {
+        val u = tokens.user ?: return
+        if (tokens.accessToken.isNullOrBlank() || u.role.uppercase() != "AGENT") return
+        val key = "${u.id}:${identity.installId}"
+        if (tokens.sessionReportedFor == key) return
+        try {
+            api.reportTabletSession(TabletSessionRequest(identity.installId, identity.deviceId))
+            tokens.sessionReportedFor = key
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Offline or a server problem: the next app start or sync tries again.
+        }
     }
 
     /** Unsent work that clearAllTables() would destroy. */

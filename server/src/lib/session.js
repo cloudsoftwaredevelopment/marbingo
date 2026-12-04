@@ -1,10 +1,11 @@
 // Tablet sessions in the device log (docs/tracking-api.md "Sessions"). Only the server writes these events:
 //   signed_out    an agent's tablet session ended: a manager's sign-out code, or the server revoked the tokens
 //                 (password changed/reset, account deactivated). Opens the 'session' gap.
-//   signed_in     a tablet (app 0.12+, it sends an installId) signed in. Closes the gap.
+//   signed_in     a tablet (app 0.12+) reported, after accepting a sign-in, that it holds the session
+//                 (POST /api/auth/tablet-session, with its installId). Closes the gap.
 //   session_reset a tablet signed in while the agent's last tablet session never ended with a sign-out: the app's
 //                 data was cleared or it was reinstalled (same device), or another / factory-reset tablet.
-// Web logins carry no installId and never touch the log.
+// Web logins never report a tablet session and never touch the log.
 const SESSION_TYPES = ['signed_in', 'signed_out'];
 const SIGNED_OUT_REASONS = ['code', 'password_changed', 'password_reset', 'deactivated'];
 const RESET_REASONS = ['data_cleared', 'other_tablet'];
@@ -59,11 +60,14 @@ function lastSessionEvent(db, agentId, before) {
   });
 }
 
-// A tablet (installId) signed in: note a reset when its last session never ended, then the sign-in.
+// A tablet (installId) holds the agent's session: note a reset when the last session never ended, then the
+// sign-in. Nothing is written when this install's session is already the open one (a repeated report).
 // Returns the reset reason or null.
 async function recordSignIn(db, agentId, { installId, deviceId }, now = new Date()) {
   if (!installId) return null;
-  const reason = resetReason(await lastSessionEvent(db, agentId), installId, deviceId);
+  const last = await lastSessionEvent(db, agentId);
+  if (last && last.type === 'signed_in' && last.detail && last.detail.installId === installId) return null;
+  const reason = resetReason(last, installId, deviceId);
   const data = [];
   if (reason) data.push({ agentId, type: 'session_reset', at: now, detail: { reason } });
   data.push({ agentId, type: 'signed_in', at: now, detail: { installId, ...(deviceId ? { deviceId } : {}) } });

@@ -19,6 +19,7 @@ import retrofit2.http.Query
 interface MarbingoApi {
     @POST("api/auth/login") suspend fun login(@Body body: LoginRequest): LoginResponse
     @POST("api/auth/sign-out") suspend fun signOut(@Body body: SignOutRequest): SignOutResponse
+    @POST("api/auth/tablet-session") suspend fun reportTabletSession(@Body body: TabletSessionRequest): TabletSessionResponse
     @POST("api/auth/refresh") suspend fun refresh(@Body body: RefreshRequest): TokenPair
     @GET("api/auth/me") suspend fun me(): MeResponse
     @GET("api/settings") suspend fun settings(): SettingsDto

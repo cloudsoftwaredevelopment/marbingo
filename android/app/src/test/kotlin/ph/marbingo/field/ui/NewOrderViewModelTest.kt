@@ -263,6 +263,22 @@ class NewOrderViewModelTest {
         assertNull(auth.lastCode)
     }
 
+    @Test fun managerForcedSignOutNeverShowsTheCodeDialog() = runTest {
+        val auth = FakeAuth(Sample.session.copy(role = "MANAGER"), refuseUnlessForced = true)
+        val vm = agentVm(auth, FakeSync(SyncStatus(null, 2, 0, false, null)))
+        val seen = mutableListOf<SignOutStep>()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) { vm.signOutStep.collect { seen += it } }
+        vm.signOut()
+        assertTrue(vm.signOutStep.value is SignOutStep.Unsent)
+        vm.forceSignOut()
+        assertEquals(SignOutStep.None, vm.signOutStep.value)
+        assertNull(auth.sessionState.value)
+        assertNull(auth.lastCode)
+        assertTrue(seen.toString(), seen.none { it is SignOutStep.Code })
+        assertFalse(vm.busy.value)
+        job.cancel()
+    }
+
     @Test fun refusalTextMentionsLocationPoints() {
         assertEquals("3 location points haven't been sent yet. Sign out anyway and lose them?",
             SettingsViewModel.refusalText(SyncStatus(null, 0, 0, false, null, waitingLocation = 3)))

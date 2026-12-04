@@ -95,6 +95,15 @@ test('recordSignIn writes signed_in, plus session_reset when the last session ne
   db = fakeDb([signedIn('inst-aaaa', 'dev-1111'), signedOut('10:00')]);
   assert.equal(await S.recordSignIn(db, 1, { installId: 'inst-bbbb', deviceId: 'dev-2222' }, now), null);
 
+  // The same install reporting again while its session is open writes nothing (a repeated report).
+  db = fakeDb([signedIn('inst-aaaa', 'dev-1111')]);
+  assert.equal(await S.recordSignIn(db, 1, { installId: 'inst-aaaa', deviceId: 'dev-1111' }, now), null);
+  assert.equal(db.rows.length, 1);
+  // After a sign-out the same install signing in again closes the gap.
+  db = fakeDb([signedIn('inst-aaaa', 'dev-1111'), signedOut('10:00')]);
+  assert.equal(await S.recordSignIn(db, 1, { installId: 'inst-aaaa', deviceId: 'dev-1111' }, now), null);
+  assert.deepEqual(db.rows.map((r) => r.type), ['signed_in', 'signed_out', 'signed_in']);
+
   // A web login (no installId) writes nothing.
   db = fakeDb([signedIn('inst-aaaa', 'dev-1111')]);
   assert.equal(await S.recordSignIn(db, 1, { installId: null, deviceId: null }, now), null);

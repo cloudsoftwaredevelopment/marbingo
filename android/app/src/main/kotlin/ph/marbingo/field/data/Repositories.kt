@@ -21,6 +21,11 @@ interface AuthRepository {
      * (before the code is used up) unless [force] is true.
      */
     suspend fun signOut(code: String?, force: Boolean = false): SignOutResult
+    /**
+     * Tells the server this tablet now holds the agent's session (device log "signed_in"), once per sign-in; also
+     * after updating to 0.12 while signed in. Best effort: until it works it is retried at app start and each sync.
+     */
+    suspend fun reportSession() {}
 }
 
 sealed class SignOutResult {

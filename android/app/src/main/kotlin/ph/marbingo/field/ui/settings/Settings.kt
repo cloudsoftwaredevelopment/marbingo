@@ -139,15 +139,20 @@ class SettingsViewModel(private val deps: UiDeps) : ViewModel() {
     }
 
     private fun send(code: String?, force: Boolean) {
-        // The code dialog shows "Signing out..." meanwhile (for a forced retry too, so the button can't be pressed twice).
-        _signOutStep.value = SignOutStep.Code(busy = true, error = null)
+        // An agent's code dialog shows "Signing out..." meanwhile (a forced retry too, so it can't be pressed twice).
+        // A manager (no code) has no code dialog: the Sign out button just stays busy.
+        _signOutStep.value = if (code != null) SignOutStep.Code(busy = true, error = null) else SignOutStep.None
+        _busy.value = true
         viewModelScope.launch {
             try {
                 handle(deps.auth.signOut(code, force))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _signOutStep.value = SignOutStep.Code(busy = false, error = e.message ?: "Could not sign out")
+                val text = e.message ?: "Could not sign out"
+                if (code != null) _signOutStep.value = SignOutStep.Code(busy = false, error = text) else _messages.tryEmit(text)
+            } finally {
+                _busy.value = false
             }
         }
     }

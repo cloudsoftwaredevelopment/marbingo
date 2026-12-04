@@ -84,6 +84,7 @@ class AppGraph(context: Context) {
             scheduler.syncNow()
             resumeGate.markRan()
             appScope.launch { tracking.ensureScheduled() }
+            appScope.launch { auth.reportSession() } // e.g. updated to 0.12 while signed in
         }
     }
 }

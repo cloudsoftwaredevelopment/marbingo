@@ -19,6 +19,9 @@ data class DiscardedDto(val orders: Int? = null, val visits: Int? = null, val po
 data class SignOutRequest(val code: String, val installId: String?, val deviceId: String?, val discarded: DiscardedDto? = null)
 data class SignOutResponse(val ok: Boolean = false, val signedOutAt: String? = null)
 /** A refused sign-out (403): reason is wrong | locked | no_code; remaining = tries left after a wrong code. */
+/** The tablet holds the agent's session now (server device log "signed_in"). */
+data class TabletSessionRequest(val installId: String, val deviceId: String?)
+data class TabletSessionResponse(val ok: Boolean = false, val reset: String? = null)
 data class SignOutErrorDto(val error: String? = null, val reason: String? = null, val remaining: Int? = null)
 data class LoginResponse(val accessToken: String, val refreshToken: String, val user: UserDto)
 data class RefreshRequest(val refreshToken: String)

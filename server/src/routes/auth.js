@@ -21,16 +21,24 @@ router.post('/login', wrap(async (req, res) => {
   const user = email ? await prisma.user.findUnique({ where: { email } }) : null;
   const ok = user && user.active && (await bcrypt.compare(password, user.passwordHash));
   if (!ok) return fail(res, 401, 'Email or password is incorrect.');
-  // The tablet app (0.12+) sends its install and device ids: log the sign-in (and a reset, see lib/session.js).
-  // A logging failure must never block the login.
-  const installId = S.cleanId(req.body.installId);
-  if (user.role === 'AGENT' && installId) {
-    try {
-      await S.recordSignIn(prisma, user.id, { installId, deviceId: S.cleanId(req.body.deviceId) });
-      hub.publish('device', { agentId: user.id });
-    } catch (e) { console.error('sign-in log failed', e); }
+  // A tablet app older than 0.12 (OkHttp, no installId) could sign out without a manager's code: agents must update.
+  // Browsers (the web back office) are not affected.
+  if (user.role === 'AGENT' && !S.cleanId(req.body.installId) && /^okhttp\//i.test(req.get('user-agent') || '')) {
+    return fail(res, 426, 'This version of the Marbingo Field app is too old. Update the app to sign in.');
   }
   res.json({ ...tokens(user), user: publicUser(user) });
+}));
+
+// The tablet app (0.12+) reports that it now holds the agent's session, once per sign-in (and once after updating
+// to 0.12 while signed in). It calls this only after it accepted the session, so a sign-in the app refused is never
+// logged. Writes signed_in, plus session_reset when the last session never ended (lib/session.js).
+router.post('/tablet-session', authenticate, wrap(async (req, res) => {
+  if (req.user.role !== 'AGENT') return res.json({ ok: true, reset: null });
+  const installId = S.cleanId(req.body.installId);
+  if (!installId) return fail(res, 400, 'installId is required.', { installId: 'installId is required.' });
+  const reset = await S.recordSignIn(prisma, req.user.id, { installId, deviceId: S.cleanId(req.body.deviceId) });
+  res.json({ ok: true, reset });
+  try { hub.publish('device', { agentId: req.user.id }); } catch (e) { console.error('live publish failed', e); }
 }));
 
 // ---- sign-out (tablet app) -------------------------------------------------
@@ -55,9 +63,13 @@ router.post('/sign-out', authenticate, wrap(async (req, res) => {
   const latest = await prisma.signOutCode.findFirst({ where: { agentId }, orderBy: { createdAt: 'desc' } });
   const status = latest ? C.codeStatus(latest, now) : null;
   if (status !== 'active') {
-    // The tablet didn't get our answer and asks again: the code it used a moment ago still counts.
+    // The tablet didn't get our answer and asks again: the code it used a moment ago still counts, but only while
+    // that sign-out is still the agent's last session event (not after signing in again).
     if (status === 'used' && now - latest.usedAt < C.RETRY_MS && C.codeMatches(latest.codeHash, code, agentId)) {
-      return res.json({ ok: true, signedOutAt: latest.usedAt });
+      const last = await S.lastSessionEvent(prisma, agentId);
+      if (last && last.type === 'signed_out' && last.detail && last.detail.codeId === latest.id) {
+        return res.json({ ok: true, signedOutAt: latest.usedAt });
+      }
     }
     return refuse(res, status === 'locked' ? 'locked' : 'no_code');
   }

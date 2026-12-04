@@ -53,6 +53,7 @@ class SyncEngineTest {
     @Volatile private var signOutResponse = MockResponse().setBody("""{"ok":true}""")
     @Volatile private var signOutHook: (() -> Unit)? = null
     @Volatile private var refreshOffline = false
+    @Volatile private var tabletSessionResponse = MockResponse().setBody("""{"ok":true,"reset":null}""")
     @Volatile private var loginBody = "{}"
     @Volatile private var pullBody = pullJson("T1", emptyList(), emptyList())
 
@@ -70,6 +71,7 @@ class SyncEngineTest {
                 return when {
                     path == "/api/auth/sign-out" -> { signOutHook?.invoke(); signOutResponse.clone() }
                     path == "/api/auth/refresh" && refreshOffline -> MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AT_START)
+                    path == "/api/auth/tablet-session" -> tabletSessionResponse.clone()
                     path == "/api/auth/login" -> MockResponse().setBody(loginBody)
                     path.startsWith("/api/sync/pull") -> MockResponse().setBody(pullBody)
                     path == "/api/orders/batch" -> {
@@ -405,6 +407,43 @@ class SyncEngineTest {
         val auth = authWith(prefs)
         assertEquals(SignOutResult.UnsentWork(2), auth.signOut(null))
         assertEquals(SignOutResult.Done, auth.signOut(null, force = true))
+    }
+
+    private fun requestsTo(path: String) = generateSequence { server.takeRequest(10, java.util.concurrent.TimeUnit.MILLISECONDS) }.filter { it.path == path }.toList()
+
+    @Test fun signInReportsTheTabletSessionOnce() = runBlocking {
+        loginBody = """{"accessToken":"a2","refreshToken":"r2","user":{"id":4,"firstName":"Ramon","lastName":"Dela Cruz","email":"r@x.test","role":"AGENT"}}"""
+        val prefs = prefsStore()
+        val auth = authWith(prefs)
+        auth.signIn("r@x.test", "pw")
+        val sent = requestsTo("/api/auth/tablet-session").single().body.readUtf8()
+        assertTrue(sent, sent.contains(""""installId":"install-12345678"""") && sent.contains(""""deviceId":"device-12345678""""))
+        assertEquals("4:install-12345678", prefs.sessionReportedFor)
+        auth.reportSession() // app start / sync: already reported
+        assertTrue(requestsTo("/api/auth/tablet-session").isEmpty())
+    }
+
+    @Test fun failedSessionReportIsRetriedLater() = runBlocking {
+        val prefs = agentPrefs() // signed in on 0.11, now updated: never reported
+        val auth = authWith(prefs)
+        tabletSessionResponse = MockResponse().setResponseCode(500)
+        auth.reportSession()
+        assertEquals(1, requestsTo("/api/auth/tablet-session").size)
+        assertNull(prefs.sessionReportedFor)
+        tabletSessionResponse = MockResponse().setBody("""{"ok":true,"reset":null}""")
+        auth.reportSession()
+        assertEquals(1, requestsTo("/api/auth/tablet-session").size)
+        assertEquals("4:install-12345678", prefs.sessionReportedFor)
+        prefs.clear() // signed out (or the server ended the session): the next sign-in reports again
+        assertNull(prefs.sessionReportedFor)
+    }
+
+    @Test fun managersAndSignedOutTabletsNeverReport() = runBlocking {
+        val manager = prefsStore().also { it.user = UserDto(1, "Ana", "Boss", "ana@marbingo.test", "MANAGER"); it.accessToken = "a" }
+        authWith(manager).reportSession()
+        val signedOut = prefsStore().also { it.clear() }
+        authWith(signedOut).reportSession()
+        assertTrue(requestsTo("/api/auth/tablet-session").isEmpty())
     }
 
     @Test fun signInSendsInstallAndDeviceId() = runBlocking {

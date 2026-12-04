@@ -75,11 +75,15 @@ Device events are purged with the points after 365 days. Logic: `server/src/lib/
 
 ## Sessions
 
-Only the server writes these (`server/src/lib/session.js`, pure parts tested). The tablet app (0.12+) sends `installId` (a random id kept until the app's data is cleared or it is uninstalled) and `deviceId` (SHA-256 of Android's `ANDROID_ID`, which survives a reinstall and changes on a factory reset) with `POST /api/auth/login`. Web logins send neither and are never logged.
+Only the server writes these (`server/src/lib/session.js`, pure parts tested). The tablet app (0.12+) identifies itself with `installId` (a random id kept until the app's data is cleared or it is uninstalled) and `deviceId` (SHA-256 of Android's `ANDROID_ID`, which survives a reinstall and changes on a factory reset).
+
+`POST /api/auth/tablet-session` (signed in) `{ installId, deviceId }` → `{ ok: true, reset: null | "data_cleared" | "other_tablet" }`. The app calls it once it has **accepted** a sign-in (so a sign-in the app refuses, e.g. another account's unsynced orders, is never logged), and once after updating to 0.12 while signed in; until it succeeds it retries at the next app start and sync. For an AGENT it writes `signed_in` (nothing when this install's session is already the open one); other roles get `{ ok: true }` and nothing is written. `400` without a valid `installId`.
+
+`POST /api/auth/login` from a tablet app older than 0.12 (OkHttp user agent, no `installId`) is refused for AGENT accounts with `426` "This version of the Marbingo Field app is too old. Update the app to sign in.", because those versions sign out without a code. 0.12+ sends `installId` with the login. Browsers are not affected; web logins are never logged.
 
 | event | written when | `detail` |
 |---|---|---|
-| `signed_in` | An AGENT signs in on a tablet (the login carries an `installId`) | `{ installId, deviceId }` |
+| `signed_in` | An AGENT's tablet reports its session (`POST /api/auth/tablet-session`) | `{ installId, deviceId }` |
 | `session_reset` | Same moment, when the agent's last session event is a `signed_in` from **another** install, i.e. the agent got back to the sign-in screen without a sign-out code | `{ reason: "data_cleared" }` (same device: app data cleared or reinstalled) or `{ reason: "other_tablet" }` (another or factory-reset tablet). The same install signing in again (tokens unused for 7+ days, a sign-in that didn't finish) is not a reset. |
 | `signed_out` | A valid sign-out code was used | `{ reason: "code", codeId, issuedById, installId?, discarded? }` (`discarded`: `{ orders?, visits?, points?, other? }` unsent items the agent chose to delete) |
 | `signed_out` | The server revoked an agent's tokens while a tablet session (0.12+) was open | `{ reason: "password_changed" }` (the agent changed it on the web), `"password_reset"` (a manager set a new one) or `"deactivated"` |
@@ -97,7 +101,7 @@ An AGENT can only sign out of the tablet app with a one-time code from a manager
 `DELETE /api/tracking/sign-out-codes/:id` (MANAGER) revokes an unused code → the row.
 
 `POST /api/auth/sign-out` (any signed-in user) `{ code: "482 913", installId, deviceId, discarded? }`
-- AGENT: `200 { ok: true, signedOutAt }` writes `signed_out` and pushes `device` on the live stream. Errors: `400` (not 6 digits), `403 { error, reason: "wrong", remaining }`, `403 { reason: "locked" }`, `403 { reason: "no_code" }` (none active, expired, revoked or used). The same code sent again within 2 min of its use returns `200` (the tablet missed the answer) without a second event.
+- AGENT: `200 { ok: true, signedOutAt }` writes `signed_out` and pushes `device` on the live stream. Errors: `400` (not 6 digits), `403 { error, reason: "wrong", remaining }`, `403 { reason: "locked" }`, `403 { reason: "no_code" }` (none active, expired, revoked or used). The same code sent again within 2 min of its use returns `200` (the tablet missed the answer) without a second event, but only while that sign-out is still the agent's last session event: after signing in again the used code is refused (`no_code`).
 - Other roles: `200` and nothing is written.
 - The tablet keeps its tokens and data until it gets the `200`; tokens are not revoked server-side.
 
