@@ -27,7 +27,7 @@
 .mk-store.moving { outline: 3px dashed var(--warn); outline-offset: 2px; cursor: grab; }
 .mk-agent { position: relative; display: flex; width: 40px; height: 40px; align-items: center; justify-content: center; }
 .mk-agent b { position: relative; z-index: 1; display: flex; width: 34px; height: 34px; align-items: center; justify-content: center; border-radius: 50%; background: var(--sb-accent); color: var(--ink); border: 3px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.4); font: 700 12px var(--font-sans); }
-.mk-agent.signal_lost b, .mk-agent.off_duty b { background: #A9A497; color: #fff; }
+.mk-agent.signal_lost b { background: #A9A497; color: #fff; }
 .mk-agent.signed_out b { background: #fff; color: var(--muted); border: 3px dashed var(--muted); box-shadow: none; }
 .mk-agent .pulse { position: absolute; inset: 0; border-radius: 50%; background: rgba(123,195,160,.55); animation: mk-pulse 2s ease-out infinite; }
 @keyframes mk-pulse { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(1.5); opacity: 0; } }

@@ -15,7 +15,6 @@ import ph.marbingo.field.ui.FieldApp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.navigation.compose.rememberNavController
 import ph.marbingo.field.tracking.PermissionState
-import ph.marbingo.field.tracking.TrackingSchedule
 import ph.marbingo.field.tracking.TrackingState
 import ph.marbingo.field.ui.LocalDeps
 import ph.marbingo.field.ui.preview.FakeDeps
@@ -110,7 +109,7 @@ class ScreenshotTest {
     }
 
     private fun manila(y: Int, mo: Int, d: Int, h: Int, mi: Int = 0) =
-        ZonedDateTime.of(y, mo, d, h, mi, 0, 0, TrackingSchedule.ZONE).toInstant().toEpochMilli()
+        ZonedDateTime.of(y, mo, d, h, mi, 0, 0, java.time.ZoneId.of("Asia/Manila")).toInstant().toEpochMilli()
     private val mondayTen = manila(2026, 10, 26, 10)
     private val ready = TrackingState.Ready.copy(now = mondayTen)
 
@@ -121,8 +120,9 @@ class ScreenshotTest {
         shot("08-home-sharing")
         tracking.current.value = ready.copy(permissions = ready.permissions.copy(gpsEnabled = false))
         shot("09-home-banner-gps-off")
-        tracking.current.value = ready.copy(now = manila(2026, 11, 1, 12), pendingPoints = 3) // Sunday
-        shot("10-home-off-duty")
+        // Sunday evening: sharing continues, no schedule
+        tracking.current.value = ready.copy(now = manila(2026, 11, 1, 21), serviceRunning = true, lastFixAt = manila(2026, 11, 1, 21) - 5_000, pendingPoints = 3)
+        shot("10-home-sharing-sunday-evening")
     }
 
     @Test fun homeBannerOnPhone() {

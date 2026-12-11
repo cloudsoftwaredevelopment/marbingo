@@ -82,10 +82,9 @@ class MigrationTest {
         assertEquals(1, d.locationPoints().pendingCount().first())
 
         // tracking_meta works.
-        d.trackingMeta().saveSchedule("1,2,3", "08:00", "17:00")
         d.trackingMeta().saveConsent(123L, false)
         val meta = d.trackingMeta().get()!!
-        assertEquals("1,2,3", meta.scheduleDays); assertEquals(123L, meta.consentAt); assertFalse(meta.consentSynced)
+        assertEquals(123L, meta.consentAt); assertFalse(meta.consentSynced)
     }
 
     @Test fun columnsAndTablesAreThereAtSqlLevel() {

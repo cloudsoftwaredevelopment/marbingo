@@ -104,7 +104,7 @@ function AgentMarker({ a, selected, registry }) {
   const [now, setNow] = useState(Date.now());
   const initials = ((a.agent.firstName || '')[0] || '') + ((a.agent.lastName || '')[0] || '');
   const icon = useMemo(() => agentIcon(initials, a.status), [initials, a.status]);
-  const label = { tracking: 'Tracking', signal_lost: 'Signal lost', off_duty: 'Off duty', signed_out: 'Signed out' }[a.status] || a.status;
+  const label = { tracking: 'Tracking', signal_lost: 'Signal lost', signed_out: 'Signed out' }[a.status] || a.status;
   const { lat, lng } = a.last;
 
   useEffect(() => {
@@ -216,7 +216,7 @@ export default function MapView(props) {
   const endIcon = useMemo(() => letterIcon('E', 'end'), []);
   const playIcon = useMemo(() => dotIcon(), []);
   const followed = follow && selectedAgent ? agents.find((a) => String(a.agent.id) === String(selectedAgent)) : null;
-  const showAgents = layers.agents ? agents.filter((a) => a.last && (a.status !== 'off_duty' || String(a.agent.id) === String(selectedAgent))) : [];
+  const showAgents = layers.agents ? agents.filter((a) => a.last) : [];
 
   return (
     <MapContainer center={DEFAULT_CENTER} zoom={14} className="mp-map" aria-label="Map of store locations and field agent positions" scrollWheelZoom>

@@ -33,7 +33,6 @@ interface MarbingoApi {
     @POST("api/customers") suspend fun upsertCustomer(@Body body: CustomerInput): CustomerResponse
     @PUT("api/customers/{id}") suspend fun updateCustomerLocation(@Path("id") id: Int, @Body body: CustomerLocationInput): CustomerResponse
 
-    @GET("api/settings/tracking-schedule") suspend fun trackingSchedule(): TrackingScheduleDto
     @POST("api/tracking/points") suspend fun postTrackingPoints(@Body body: TrackingPointsRequest): TrackingPointsResponse
     @POST("api/tracking/events") suspend fun postDeviceEvents(@Body body: DeviceEventsRequest): TrackingPointsResponse
     @POST("api/tracking/consent") suspend fun giveTrackingConsent(): ConsentResponse

@@ -152,7 +152,6 @@ class FakeTracking(initial: TrackingState = TrackingState.Ready) : TrackingRepos
     var refreshCalls = 0
     override val state: Flow<TrackingState> = current
     override suspend fun giveConsent() { consentCalls++; current.value = current.value.copy(consentGiven = true) }
-    override suspend fun refreshSchedule() { refreshCalls++ }
     override fun refreshPermissions() {}
     override suspend fun ensureScheduled() { ensureCalls++ }
 }

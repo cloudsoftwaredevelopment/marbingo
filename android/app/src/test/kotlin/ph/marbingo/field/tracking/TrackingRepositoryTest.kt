@@ -52,7 +52,7 @@ class TrackingRepositoryTest {
     private lateinit var repo: TrackingRepositoryImpl
 
     private fun manila(y: Int, mo: Int, d: Int, h: Int, mi: Int = 0) =
-        ZonedDateTime.of(y, mo, d, h, mi, 0, 0, TrackingSchedule.ZONE).toInstant().toEpochMilli()
+        ZonedDateTime.of(y, mo, d, h, mi, 0, 0, java.time.ZoneId.of("Asia/Manila")).toInstant().toEpochMilli()
 
     @Before fun setUp() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
@@ -62,23 +62,25 @@ class TrackingRepositoryTest {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) = when (request.path) {
                 "/api/tracking/consent" -> consentResponse()
-                "/api/settings/tracking-schedule" -> MockResponse().setBody("""{"days":[1,2,3],"start":"08:00","end":"17:00"}""")
                 else -> MockResponse().setResponseCode(404)
             }
         }
-        repo = TrackingRepositoryImpl(
-            db, ApiClient.create(server.url("/").toString(), tokens), tokens, perms, service, alarms,
-            now = { now }, ticker = flowOf(Unit),
-        )
+        repo = newRepo(notice)
     }
+
+    private val notice = InMemoryConsentNotice(CONSENT_NOTICE_VERSION)
+    private fun newRepo(n: ConsentNoticeStore) = TrackingRepositoryImpl(
+        db, ApiClient.create(server.url("/").toString(), tokens), tokens, perms, service, alarms,
+        now = { now }, ticker = flowOf(Unit), notice = n,
+    )
 
     @After fun tearDown() { server.shutdown(); db.close() }
 
-    @Test fun startsServiceInHoursOnceConsentAndPermissionsAreIn() = runBlocking {
+    @Test fun startsServiceOnceConsentAndPermissionsAreIn() = runBlocking {
         db.trackingMeta().saveConsent(1L, true)
         repo.ensureScheduled()
         assertEquals(1, service.starts)
-        // on duty: alarm is the 15 minute watchdog, not the 18:00 end
+        // only the watchdog alarm remains
         assertEquals(now + TrackingRepositoryImpl.WATCHDOG_MS, alarms.at)
     }
 
@@ -92,21 +94,13 @@ class TrackingRepositoryTest {
         assertTrue(repo.state.first().needsAttention)
     }
 
-    @Test fun offDutyStopsServiceAndAlarmsForNextStart() = runBlocking {
+    @Test fun startsOnSundayEveningToo() = runBlocking {
         db.trackingMeta().saveConsent(1L, true)
-        now = manila(2026, 10, 31, 19) // Saturday evening
+        now = manila(2026, 11, 1, 21) // Sunday 21:00
         repo.ensureScheduled()
-        assertEquals(0, service.starts); assertEquals(1, service.stops)
-        assertEquals(manila(2026, 11, 2, 7), alarms.at) // Monday 07:00 across Sunday
-        val st = repo.state.first()
-        assertFalse(st.inHoursNow); assertFalse(st.needsAttention)
-    }
-
-    @Test fun lastHalfHourAlarmsAtTheEndOfHours() = runBlocking {
-        db.trackingMeta().saveConsent(1L, true)
-        now = manila(2026, 10, 26, 17, 50)
-        repo.ensureScheduled()
-        assertEquals(manila(2026, 10, 26, 18), alarms.at)
+        assertEquals(1, service.starts)
+        assertEquals(now + TrackingRepositoryImpl.WATCHDOG_MS, alarms.at)
+        assertFalse(repo.state.first().needsAttention)
     }
 
     @Test fun signedOutCancelsEverything() = runBlocking {
@@ -114,6 +108,33 @@ class TrackingRepositoryTest {
         tokens.clear()
         repo.ensureScheduled()
         assertNull(alarms.at); assertEquals(0, service.starts)
+    }
+
+    @Test fun signingOutAfterTrackingStopsServiceAndCancelsAlarm() = runBlocking {
+        db.trackingMeta().saveConsent(1L, true)
+        repo.ensureScheduled()
+        assertEquals(1, service.starts); assertNotNull(alarms.at)
+        tokens.clear()
+        repo.ensureScheduled()
+        assertEquals(1, service.stops); assertFalse(service.running.value); assertNull(alarms.at)
+    }
+
+    @Test fun oldConsentWithoutNoticeVersionMustAcceptAgain() = runBlocking {
+        // Consented to the pre-0.13 text (server timestamp stored, synced), no notice version on the tablet.
+        val old = newRepo(InMemoryConsentNotice(0))
+        db.trackingMeta().saveConsent(1L, true)
+        old.ensureScheduled()
+        assertEquals(0, service.starts); assertNull(alarms.at)
+        assertFalse(old.state.first().consentGiven)
+        // A sync that brings the old server timestamp back must not undo that.
+        db.trackingMeta().saveConsent(2L, true)
+        old.ensureScheduled()
+        assertEquals(0, service.starts)
+        // Accepting the new notice starts tracking.
+        old.giveConsent()
+        assertTrue(old.state.first().consentGiven)
+        old.ensureScheduled()
+        assertEquals(1, service.starts)
     }
 
     @Test fun startFailureIsRecorded() = runBlocking {
@@ -139,10 +160,13 @@ class TrackingRepositoryTest {
         assertTrue(repo.state.first().consentGiven) // works locally straight away
     }
 
-    @Test fun refreshScheduleStoresServerScheduleAndReplans() = runBlocking {
-        repo.refreshSchedule()
-        val s = repo.state.first().schedule
-        assertEquals("Mon–Wed, 8:00–17:00", s.fullLabel())
+    @Test fun reConsentOfflineIsQueuedEvenWithAnOldSyncedConsent() = runBlocking {
+        val old = newRepo(InMemoryConsentNotice(0))
+        db.trackingMeta().saveConsent(1L, true)
+        consentResponse = { MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START) }
+        old.giveConsent()
+        val meta = db.trackingMeta().get()!!
+        assertEquals(now, meta.consentAt); assertFalse(meta.consentSynced) // the sync engine sends it later
     }
 
     @Test fun stateCountsPendingPoints() = runBlocking {

@@ -7,7 +7,7 @@ export default [
     title: 'What the Ecosystem Map shows and when agents are tracked',
     app: 'web', category: C, roles: M,
     summary: 'A tour of the Ecosystem Map and the rules about when, and with whose consent, agents are tracked.',
-    keywords: ['map', 'gps', 'tracking', 'agents', 'consent', 'work hours', 'privacy', 'schedule'],
+    keywords: ['map', 'gps', 'tracking', 'agents', 'consent', 'any hour', 'privacy', 'signed in'],
     blocks: [
       { type: 'p', text: 'Open **Ecosystem Map** in the sidebar. It shows your stores as pins, your field agents where they were last seen, and, once you pick one agent, the route they travelled on a given day. Only managers can see this page.' },
       { type: 'h', text: 'What is on the page' },
@@ -18,11 +18,7 @@ export default [
         '**Unplaced stores** at the bottom of the panel, for stores that have no pin yet.'
       ] },
       { type: 'h', text: 'When agents are tracked' },
-      { type: 'p', text: 'The agent tablets record their location **only during the work schedule**, never at night or on days off. The default is Monday to Saturday, 7:00 to 18:00 (Manila time). The server also throws away any point that arrives from outside those hours.' },
-      { type: 'steps', items: [
-        'Open **Admin** in the sidebar and choose the **Tracking** tab.',
-        'Tap the working days, set **Start** and **End**, then tap **Save schedule**.'
-      ] },
+      { type: 'p', text: 'An agent who is signed in to the Marbingo Field app is tracked **at any time, on any day**, including evenings, Sundays and holidays. There is no work schedule. Only signing out stops tracking, and signing out needs a 6-digit code from a manager. See [[map-signout-codes|Sign-out codes]].' },
       { type: 'h', text: 'Consent' },
       { type: 'p', text: 'Before an agent is tracked, the Marbingo Field app shows a notice explaining what is recorded and asks the agent to agree and to allow location "all the time". Tracking does not start until they do. Tell new agents about it when you hire them.' },
       { type: 'note', text: 'Location history is kept for 365 days and then deleted. The list of stops (where an agent stayed) is kept longer.' },
@@ -33,8 +29,8 @@ export default [
     id: 'map-live-agents',
     title: 'See where your agents are right now',
     app: 'web', category: C, roles: M,
-    summary: 'Read the live agent markers and what Tracking, Signal lost and Off duty mean.',
-    keywords: ['live', 'status', 'signal lost', 'off duty', 'tracking', 'battery', 'last seen'],
+    summary: 'Read the live agent markers and what Tracking, Signal lost and Signed out mean.',
+    keywords: ['live', 'status', 'signal lost', 'signed out', 'tracking', 'battery', 'last seen'],
     blocks: [
       { type: 'p', text: 'With **Agent** set to **All agents** and the **Agents (live)** layer on, each agent who has been seen shows as a marker with their initials. Positions update within seconds while the page header shows **Live**. **Reconnecting…** means the map is catching up. **Paused** means the tab was hidden or another tab took over, and it resumes when you come back. When one agent is selected, their trail grows as they move, and **Follow** keeps them on screen (drag the map to stop following).' },
       { type: 'steps', items: [
@@ -45,13 +41,12 @@ export default [
       { type: 'h', text: 'The statuses' },
       { type: 'list', items: [
         '**Tracking**: the tablet sent a location in the last 5 minutes. All is normal.',
-        '**Signal lost**: it is work time but nothing has arrived for a while. The tablet may be in a dead zone, off, or out of battery. See [[map-device-log|the Device log]] to find out why.',
-        '**Signed out**: the agent signed out of the tablet app (or was signed out). The marker is grey with a dashed ring at the last known position, and the card says who made the code. See [[map-signout-codes|Sign-out codes]].',
-        '**Off duty**: outside the work schedule. These markers are hidden unless you select that agent.'
+        '**Signal lost**: the agent is still signed in but nothing has arrived for a while. The tablet may be in a dead zone, off, or out of battery. See [[map-device-log|the Device log]] to find out why.',
+        '**Signed out**: the agent signed out of the tablet app (or was signed out). The marker is grey with a dashed ring at the last known position, and the card says who made the code. See [[map-signout-codes|Sign-out codes]].'
       ] },
       { type: 'tip', text: 'Agents whose tablet has a problem right now are listed under **Device alerts now**. Tap a name to jump to that agent\'s day. See [[map-device-alerts|Device alerts now]].' },
       { type: 'faq', items: [
-        { q: 'An agent is missing from the map.', a: 'Either they have never been tracked (no consent yet, or the app was never opened on duty) or they are off duty and not selected. Pick them in **Agent** to see their last position.' },
+        { q: 'An agent is missing from the map.', a: 'Either they have never been tracked (no consent yet, or the app was never opened and signed in). Pick them in **Agent** to see their last position if they have one.' },
         { q: 'The marker shows an old time.', a: 'The card shows how long ago the last point arrived. If the tablet had no internet, the points are saved on the tablet and appear later, so the marker may catch up.' }
       ] }
     ]
@@ -80,7 +75,7 @@ export default [
       { type: 'note', text: 'Only tablets on app 0.10 or newer send speed and direction. Stops from older tablets show "traffic unknown" and are never marked as traffic.' },
       { type: 'h', text: 'Play route' },
       { type: 'p', text: 'The **Play route** card replays the day. Tap **Play** (it becomes **Pause**), drag the slider to jump to a time, and choose a speed from ×30 to ×300. A marker moves along the map and the clock shows the time of that point.' },
-      { type: 'tip', text: 'No data? A message says "No GPS data" for that agent and day. It could be a day off, or the tablet had no location that day. Check the [[map-device-log|Device log]].' }
+      { type: 'tip', text: 'No data? A message says "No GPS data" for that agent and day. The tablet may have had no location that day, or the agent was signed out. Check the [[map-device-log|Device log]].' }
     ]
   },
   {
@@ -140,7 +135,7 @@ export default [
     summary: 'Understand every gap type and colour, and the No location versus Offline totals.',
     keywords: ['device log', 'gaps', 'battery died', 'airplane', 'fake gps', 'mock location', 'gps off', 'permission', 'no signal', 'clock', 'tablet off', 'app stopped'],
     blocks: [
-      { type: 'p', text: 'When you select one agent, a **Device log** card shows what happened to their tablet during work hours that day. The tablet notes when something changes (switched off, GPS off, data off and so on) and the log turns those into "gaps" along a bar from the start to the end of the work day.' },
+      { type: 'p', text: 'When you select one agent, a **Device log** card shows what happened to their tablet that day. The tablet notes when something changes (switched off, GPS off, data off and so on) and the log turns those into "gaps" along a bar across the whole day, from 0:00 to 24:00.' },
       { type: 'h', text: 'The two totals' },
       { type: 'list', items: [
         '**No location**: time when the tablet could not record where the agent was (tablet off, app stopped, fake GPS, GPS off, or permission removed). This time is a real hole in the route.',
@@ -178,7 +173,7 @@ export default [
     id: 'map-device-alerts',
     title: 'Device alerts now',
     app: 'web', category: C, roles: M,
-    summary: 'See which agents have a tablet problem during work hours and open their day.',
+    summary: 'See which agents have a tablet problem right now and open their day.',
     keywords: ['alerts', 'device alerts', 'problem', 'signal lost', 'live'],
     blocks: [
       { type: 'p', text: 'On **Ecosystem Map** with **All agents** selected, a **Device alerts now** card lists agents whose tablet has a problem at this moment. It only appears when there is at least one.' },
@@ -191,7 +186,7 @@ export default [
         'Tap a name in the list.',
         'The page switches to that agent for today, with their route and Device log, so you can see what happened.'
       ] },
-      { type: 'note', text: 'No signal alone is not shown as an alert, since brief dead zones are normal. Alerts show only during work hours.' }
+      { type: 'note', text: 'No signal alone is not shown as an alert, since brief dead zones are normal.' }
     ]
   },
   {
@@ -258,8 +253,8 @@ export default [
         'Keep what you see to the people who need to know.'
       ] },
       { type: 'h', text: 'What agents were told' },
-      { type: 'p', text: 'Agents see an in-app notice and give consent before tracking begins. It explains that location is recorded only during work hours, that the shop can see their route and stops, and how the Data Privacy Act applies. Location history is deleted after 365 days.' },
-      { type: 'warn', text: 'Location and device data is personal data under the Data Privacy Act. Use it only for running the business (visits, safety, support), do not share it outside the people who need it, and keep tracking to the work schedule you set in **Admin**.' }
+      { type: 'p', text: 'Agents see an in-app notice and give consent before tracking begins. It explains that location is recorded whenever they are signed in, at any hour and on any day, that the shop can see their route and stops, and how the Data Privacy Act applies. Location history is deleted after 365 days.' },
+      { type: 'warn', text: 'Location and device data is personal data under the Data Privacy Act. Use it only for running the business (visits, safety, support), do not share it outside the people who need it. Location is collected at all times while an agent is signed in, including evenings and rest days, so never use it to look into an agent\'s private time.' }
     ]
   },
   {
@@ -275,8 +270,8 @@ export default [
         { q: 'What is the difference between No location and Offline?', a: '**No location** means nothing was recorded for that time. **Offline** means no internet, but the location was recorded and will arrive later.' },
         { q: 'Why does a stop say Unlisted?', a: 'It is not within about 75 metres of any store pin. Either it really is another place, or the store has no pin or the pin is off. See [[map-store-pins|Place and move store pins]].' },
         { q: 'Why is a store missing from the Store list?', a: 'Only stores that have a map location are listed. Place unplaced stores first.' },
-        { q: 'Why are there no points outside work hours?', a: 'By design. Tracking only runs inside the schedule in **Admin**, **Tracking**. Points outside it are refused.' },
-        { q: 'The Device log card is not showing.', a: 'It shows only when one agent is selected and the selected day was a working day.' },
+        { q: 'Are agents tracked at night or on Sundays?', a: 'Yes, whenever they are signed in to the tablet app. Only signing out with a manager\'s code stops tracking.' },
+        { q: 'The Device log card is not showing.', a: 'It shows only when one agent is selected and the tablet reported something that day.' },
         { q: 'Can other roles see the map?', a: 'No, only managers.' }
       ] }
     ]

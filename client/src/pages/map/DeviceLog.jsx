@@ -74,7 +74,10 @@ export function DeviceAlerts({ agents, onPick }) {
   );
 }
 
-// One agent-day: a bar across work hours with coloured gaps, totals, and the list.
+// End of the day bar: next midnight reads as 24:00, not 0:00.
+const fmtEnd = (iso) => { const t = fmtTime(iso); return /^(0?0:00|12:00\s*AM)$/i.test(t) ? '24:00' : t; };
+
+// One agent-day: a bar across the whole day with coloured gaps, totals, and the list.
 export default function DeviceLog({ log }) {
   if (!log || !log.workStart) return null;
   const { gaps, instants, summary } = log;
@@ -93,7 +96,7 @@ export default function DeviceLog({ log }) {
         <div className="margin-box"><span className="t">No location</span><span className="v">{fmtDur(summary.noLocationS)}</span></div>
         <div className="margin-box"><span className="t">Offline</span><span className="v">{fmtDur(summary.offlineS)}</span></div>
       </div>
-      <div className="dl-bar" role="img" aria-label={`${gaps.length} gaps between ${fmtTime(log.workStart)} and ${fmtTime(log.workEnd)}`}>
+      <div className="dl-bar" role="img" aria-label={`${gaps.length} gaps between ${fmtTime(log.workStart)} and ${fmtEnd(log.workEnd)}`}>
         {gaps.map((g) => (
           <span key={g.kind + g.startedAt} className={'dl-seg ' + (KINDS[g.kind]?.tone || 'muted')}
             style={{ left: pct(g.startedAt) + '%', width: Math.max(0.6, pct(g.endedAt) - pct(g.startedAt)) + '%' }}
@@ -101,7 +104,7 @@ export default function DeviceLog({ log }) {
         ))}
       </div>
       <div className="mp-row hint" style={{ justifyContent: 'space-between', fontSize: 12 }}>
-        <span>{fmtTime(log.workStart)}</span><span>{fmtTime(log.workEnd)}</span>
+        <span>{fmtTime(log.workStart)}</span><span>{fmtEnd(log.workEnd)}</span>
       </div>
       {!rows.length ? <p className="hint" style={{ margin: 0 }}>No gaps: the tablet stayed on and connected.</p> : (
         <ul className="mp-list">

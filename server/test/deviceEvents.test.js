@@ -2,7 +2,6 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const D = require('../src/lib/deviceEvents');
 
-const SCHEDULE = { days: [1, 2, 3, 4, 5, 6], start: '07:00', end: '18:00' };
 const DAY = '2026-10-26'; // a Monday
 const manila = (hm, day = DAY) => new Date(`${day}T${hm}:00+08:00`);
 const ev = (type, hm, detail, day) => ({ type, at: manila(hm, day), detail: detail || null });
@@ -42,10 +41,10 @@ test('buildGaps pairs open/close per kind and keeps the first open', () => {
   assert.deepEqual(gaps[1].detail, { battery: 60 });
 });
 
-test('workWindow follows the schedule and skips days off', () => {
-  assert.deepEqual(D.workWindow(DAY, SCHEDULE), [manila('07:00').getTime(), manila('18:00').getTime()]);
-  assert.equal(D.workWindow('2026-10-25', SCHEDULE), null); // Sunday
-  assert.equal(D.workWindow('bad', SCHEDULE), null);
+test('workWindow is the whole Manila day, Sundays included', () => {
+  assert.deepEqual(D.workWindow(DAY), [manila('00:00').getTime(), manila('00:00').getTime() + 86400000]);
+  assert.deepEqual(D.workWindow('2026-10-25'), [manila('00:00', '2026-10-25').getTime(), manila('00:00', '2026-10-26').getTime()]); // Sunday
+  assert.equal(D.workWindow('bad'), null);
 });
 
 test('unionS merges overlaps', () => {
@@ -53,9 +52,9 @@ test('unionS merges overlaps', () => {
   assert.equal(D.unionS([]), 0);
 });
 
-test('dayLog clips to work hours and totals no-location vs offline time', () => {
+test('dayLog clips to the day and totals no-location vs offline time', () => {
   const events = [
-    ev('power_off', '17:30', { estimated: true }, '2026-10-24'), ev('power_on', '08:00'), // overnight off → 07:00–08:00
+    ev('power_off', '17:30', { estimated: true }, '2026-10-24'), ev('power_on', '08:00'), // overnight off → 00:00–08:00
     ev('data_off', '09:00'), ev('data_on', '10:00'),
     ev('app_stopped', '09:30'), ev('app_started', '09:45'),
     ev('no_signal', '11:00'), ev('signal_back', '11:01'), // too short: dropped
@@ -63,24 +62,25 @@ test('dayLog clips to work hours and totals no-location vs offline time', () => 
     ev('clock_changed', '13:00', { shiftMs: -3600000 }),
     ev('gps_off', '17:00'), // still open
   ];
-  const log = D.dayLog(events, { day: DAY, schedule: SCHEDULE, now: manila('17:20') });
+  const log = D.dayLog(events, { day: DAY, now: manila('17:20') });
   assert.deepEqual(log.gaps.map((g) => [g.kind, g.durationS / 60, g.open]), [
-    ['power', 60, false], ['data', 60, false], ['app', 15, false], ['signal', 10, false], ['gps', 20, true],
+    ['power', 480, false], ['data', 60, false], ['app', 15, false], ['signal', 10, false], ['gps', 20, true],
   ]);
-  assert.equal(log.summary.noLocationS, (60 + 15 + 20) * 60);
+  assert.equal(log.summary.noLocationS, (480 + 15 + 20) * 60);
   assert.equal(log.summary.offlineS, (60 + 10) * 60);
   assert.equal(log.summary.byKind.data, 3600);
   assert.equal(log.instants.length, 1);
   assert.equal(log.instants[0].type, 'clock_changed');
 });
 
-test('dayLog is empty on a day off and before work starts', () => {
+test('dayLog reports gaps on a Sunday night and is empty before the day starts', () => {
   const events = [ev('data_off', '09:00', null, '2026-10-25')];
-  assert.deepEqual(D.dayLog(events, { day: '2026-10-25', schedule: SCHEDULE, now: manila('12:00', '2026-10-25') }).gaps, []);
-  assert.deepEqual(D.dayLog(events, { day: DAY, schedule: SCHEDULE, now: manila('06:00') }).gaps, []);
-  // The Sunday gap is still open on Monday: it shows from 07:00.
-  const mon = D.dayLog(events, { day: DAY, schedule: SCHEDULE, now: manila('08:00') });
-  assert.deepEqual(mon.gaps.map((g) => [g.kind, g.durationS / 60, g.open]), [['data', 60, true]]);
+  const sun = D.dayLog(events, { day: '2026-10-25', now: manila('22:00', '2026-10-25') });
+  assert.deepEqual(sun.gaps.map((g) => [g.kind, g.durationS / 60, g.open]), [['data', 13 * 60, true]]);
+  assert.deepEqual(D.dayLog(events, { day: DAY, now: manila('00:00', '2026-10-25') }).gaps, []);
+  // The Sunday gap is still open on Monday: it shows from midnight.
+  const mon = D.dayLog(events, { day: DAY, now: manila('08:00') });
+  assert.deepEqual(mon.gaps.map((g) => [g.kind, g.durationS / 60, g.open]), [['data', 8 * 60, true]]);
 });
 
 test('currentAlert picks the most serious open gap and ignores signal', () => {
@@ -95,7 +95,7 @@ test('battery warning is a gap kind but not a no-location or offline gap', () =>
   assert.deepEqual(D.TYPES.battery_restricted, ['battery', true]);
   assert.deepEqual(D.TYPES.battery_ok, ['battery', false]);
   assert.ok(!D.NO_LOCATION.includes('battery') && !D.OFFLINE.includes('battery'));
-  const log = D.dayLog([ev('battery_restricted', '08:00'), ev('battery_ok', '09:00')], { day: DAY, schedule: SCHEDULE, now: manila('17:00') });
+  const log = D.dayLog([ev('battery_restricted', '08:00'), ev('battery_ok', '09:00')], { day: DAY, now: manila('17:00') });
   assert.equal(log.gaps[0].kind, 'battery');
   assert.equal(log.summary.noLocationS, 0);
   assert.equal(log.summary.offlineS, 0);

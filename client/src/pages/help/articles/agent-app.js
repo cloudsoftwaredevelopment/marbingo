@@ -71,15 +71,15 @@ export default [
     id: 'app-location-setup',
     title: 'Set up location sharing (step by step)',
     app: 'android', category: GS, roles: AA,
-    summary: 'The one-time setup so the shop can see your store visits during work hours.',
+    summary: 'The one-time setup so the shop can see your store visits.',
     keywords: ['gps', 'location', 'allow all the time', 'permission', 'notification', 'battery', 'xiaomi', 'oppo', 'vivo', 'samsung', 'realme', 'huawei', 'setup'],
     blocks: [
-      { type: 'p', text: 'Agents share their tablet location with the shop during work hours only. This lets managers see store visits and routes. The app walks you through it on the **Set up location sharing** screen. You only do it once. A step shows **Done** when it is finished.' },
+      { type: 'p', text: 'Agents share their tablet location with the shop whenever they are signed in to the app. This lets managers see store visits and routes. The app walks you through it on the **Set up location sharing** screen. You only do it once. A step shows **Done** when it is finished.' },
       { type: 'steps', items: [
         '**Location sharing notice**: read it, then tap **I understand**. See [[app-location-privacy|What is recorded]] for what it says.',
         '**Precise location**: tap **Allow precise location**. If Android asks, choose **Precise** and **While using the app**.',
         '**Allow all the time**: tap **Allow all the time**. On newer Android it shows **Open location settings** instead. Tap it, open **Permissions** then **Location**, choose **Allow all the time**, then come back. This is needed so sharing keeps working when the screen is off.',
-        '**Notifications**: tap **Allow notifications**. Android shows a small **Sharing location** notice while you are on duty. This one is **Recommended**.',
+        '**Notifications**: tap **Allow notifications**. Android shows a small **Sharing location** notice while you are signed in. This one is **Recommended**.',
         '**Keep running in the background**: tap **Allow background activity** and accept. So Android does not stop the app while the tablet sleeps. Also **Recommended**.',
         'Tap **Continue**, then **Done** when all steps are finished.',
       ] },
@@ -91,15 +91,15 @@ export default [
   },
   {
     id: 'app-location-privacy',
-    title: 'What the app records during work hours',
+    title: 'What the app records while you are signed in',
     app: 'android', category: GS, roles: AA,
     summary: 'A plain explanation of what location and device information is shared, when, and for how long.',
-    keywords: ['privacy', 'tracking', 'device log', 'fake gps', 'airplane', 'power off', 'work hours', 'bakit', 'sino nakakakita'],
+    keywords: ['privacy', 'tracking', 'device log', 'fake gps', 'airplane', 'power off', 'any hour', 'signed in', 'bakit', 'sino nakakakita'],
     blocks: [
-      { type: 'p', text: 'We want you to know exactly what is shared. The app only collects this **while you are on duty**, which is your shop work hours. You can see the hours in **Settings** under **Location sharing** (for example "Shared only during work hours").' },
+      { type: 'p', text: 'We want you to know exactly what is shared. The app collects this **whenever you are signed in**, at any hour and on any day, including evenings, Sundays and holidays. There is no work schedule. Tracking stops only when you sign out, and signing out needs a sign-out code from your manager. Use the tablet for work only.' },
       { type: 'h', text: 'What is shared' },
       { type: 'list', items: [
-        'Your tablet location (GPS) while on duty, so managers can see store visits and routes.',
+        'Your tablet location (GPS) while signed in, so managers can see store visits and routes.',
         'When the tablet is switched off or restarted.',
         'When Marbingo Field is stopped or closed by the phone.',
         'When mobile data, airplane mode or GPS is turned on or off, or the signal is lost for a while.',
@@ -109,7 +109,7 @@ export default [
       ] },
       { type: 'h', text: 'What is not shared' },
       { type: 'list', items: [
-        'Nothing is collected outside work hours.',
+        'Nothing is collected after you sign out with your manager\'s code.',
         'The app does not read your messages, gallery or other apps. The camera is used only to scan item barcodes and to take the store visit photos.',
       ] },
       { type: 'h', text: 'Store visit photos' },
@@ -130,7 +130,7 @@ export default [
       { type: 'list', items: [
         '**New order** button: start taking an order at a store.',
         'Sync card: shows **Syncing…**, **Synced** with how long ago, or **Not synced yet**. It also says how many orders or stores are waiting to sync. Orders, stores and photos send by themselves when there is signal. To retry right away, pull down on Home.',
-        'Location card: shows **Sharing location** with the last fix, **Off duty** with the next start time, or a red **Location sharing is off. Tap to fix.** See [[app-gps-off|Fix the red location banner]].',
+        'Location card: shows **Sharing location** with the last fix, or a red **Location sharing is off. Tap to fix.** See [[app-gps-off|Fix the red location banner]].',
         'Truck card (truck agents only): see [[app-sell-from-truck|Sell from truck]].',
         '**Today\'s orders** (or **Today\'s orders and sales** for truck agents): the orders you took today. Empty list says **No orders today yet**.',
       ] },
@@ -302,7 +302,7 @@ export default [
     summary: 'What to do when Home shows "Location sharing is off. Tap to fix." or tracking stops after a reboot.',
     keywords: ['gps off', 'red banner', 'location sharing is off', 'tracking stopped', 'reboot', 'restart', 'permission', 'ayusin', 'location'],
     blocks: [
-      { type: 'p', text: 'During work hours, Home shows a red card: **Location sharing is off. Tap to fix.** It means the shop is not getting your location right now.' },
+      { type: 'p', text: 'While you are signed in, Home shows a red card: **Location sharing is off. Tap to fix.** It means the shop is not getting your location right now.' },
       { type: 'steps', items: [
         'Pull down the tablet\'s quick settings and make sure **Location** (GPS) is on.',
         'Tap the red card in the app. It opens the setup screen.',
@@ -315,7 +315,6 @@ export default [
       { type: 'list', items: [
         '**Starting location sharing…**: wait a moment.',
         '**Sharing location** with "waiting for first fix": go outdoors or near a window for a few minutes.',
-        '**Off duty**: it is outside your work hours, so nothing is recorded. This is normal.',
         '**Setup needed. Tap to finish.**: you did not finish the setup.',
       ] },
       { type: 'note', text: 'Points saved while offline (for example "5 points waiting") upload automatically when you have internet.' },

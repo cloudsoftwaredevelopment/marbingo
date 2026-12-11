@@ -3,7 +3,10 @@ const { dayOf, startOfDay } = require('./periods');
 
 const R = 6371000;
 const DAY_MS = 86400000;
-const DEFAULT_SCHEDULE = { days: [1, 2, 3, 4, 5, 6], start: '07:00', end: '18:00' };
+// Tracking has no work schedule: a signed-in agent is tracked at any hour, every day. Tablet apps older than
+// 0.13 still gate tracking on a schedule they get from sync / GET /tracking-schedule; this makes them track
+// all day, every day ('24:00' is accepted as an end by their parser).
+const ALWAYS_SCHEDULE = { days: [1, 2, 3, 4, 5, 6, 7], start: '00:00', end: '24:00' };
 
 const STOP_RADIUS_M = 60;
 const STOP_MIN_S = 180;
@@ -43,111 +46,10 @@ function manilaParts(date) {
   };
 }
 
-// Inside the work window: start <= time < end on a work day.
-function inSchedule(date, schedule = DEFAULT_SCHEDULE) {
-  const p = manilaParts(date);
-  if (!schedule.days.includes(p.dow)) return false;
-  return p.minutes >= parseHM(schedule.start) && p.minutes < parseHM(schedule.end);
-}
-
-// Returns { schedule } or { fields } for a PUT body.
-function validateSchedule(b) {
-  const fields = {};
-  const days = b && b.days;
-  let list = null;
-  if (!Array.isArray(days) || !days.length) fields.days = 'Choose at least one work day.';
-  else if (!days.every((d) => Number.isInteger(d) && d >= 1 && d <= 7) || new Set(days).size !== days.length) {
-    fields.days = 'Days must be unique numbers from 1 (Mon) to 7 (Sun).';
-  } else list = [...days].sort((a, c) => a - c);
-  const s = parseHM(b && b.start);
-  const e = parseHM(b && b.end);
-  if (s === null) fields.start = 'Use a time like 07:00.';
-  if (e === null) fields.end = 'Use a time like 18:00.';
-  if (s !== null && e !== null && s >= e) fields.end = 'End time must be after the start time.';
-  if (Object.keys(fields).length) return { fields };
-  return { schedule: { days: list, start: b.start, end: b.end } };
-}
-
-function parseSchedule(raw) {
-  try {
-    const r = validateSchedule(JSON.parse(raw));
-    return r.schedule || DEFAULT_SCHEDULE;
-  } catch {
-    return DEFAULT_SCHEDULE;
-  }
-}
-
-async function readSchedule(prisma) {
-  const row = await prisma.setting.findUnique({ where: { key: 'tracking_schedule' } });
-  return row ? parseSchedule(row.value) : DEFAULT_SCHEDULE;
-}
-
-// The schedule in force at `date`: the newest history entry (oldest first, { from, schedule }) that began at or
-// before it, else the current schedule.
-function scheduleAt(history, current, date) {
-  const t = date.getTime();
-  let found = null;
-  for (const h of Array.isArray(history) ? history : []) {
-    const from = new Date(h && h.from).getTime();
-    if (Number.isNaN(from) || !h.schedule) continue;
-    if (from <= t) found = h.schedule; else break;
-  }
-  return found || current;
-}
-
-function parseHistory(raw) {
-  try {
-    const list = JSON.parse(raw);
-    if (!Array.isArray(list)) return [];
-    return list.map((h) => ({ from: h && h.from, schedule: validateSchedule(h && h.schedule).schedule }))
-      .filter((h) => h.schedule && !Number.isNaN(new Date(h.from).getTime()));
-  } catch {
-    return [];
-  }
-}
-
-// Appends a change to the history; keeps entries inside the 31-day window plus the one in force at its start.
-function appendHistory(history, previous, next, now = new Date()) {
-  const list = history.length ? history.slice() : [{ from: '1970-01-01T00:00:00.000Z', schedule: previous }];
-  list.push({ from: now.toISOString(), schedule: next });
-  const cut = now.getTime() - 31 * DAY_MS;
-  let keepFrom = 0;
-  list.forEach((h, i) => { if (new Date(h.from).getTime() <= cut) keepFrom = i; });
-  return list.slice(keepFrom);
-}
-
-// A tablet keeps the old hours until its next sync (later if it is offline), so for a while after a change
-// a point may also match the hours that were in force just before it.
-const SCHEDULE_GRACE_MS = DAY_MS;
-
-// The schedules a point recorded at `date` may match: the one in force then, plus the previous one
-// during the grace period after a change.
-function schedulesAt(history, current, date) {
-  const t = date.getTime();
-  const list = (Array.isArray(history) ? history : []).filter((h) => h && h.schedule && !Number.isNaN(new Date(h.from).getTime()));
-  let i = -1;
-  list.forEach((h, k) => { if (new Date(h.from).getTime() <= t) i = k; });
-  if (i < 0) return [current];
-  const out = [list[i].schedule];
-  if (i > 0 && t - new Date(list[i].from).getTime() < SCHEDULE_GRACE_MS) out.push(list[i - 1].schedule);
-  return out;
-}
-
-// (date) => the schedules a point recorded then may match (see schedulesAt).
-async function readScheduleResolver(prisma) {
-  const [cur, hist] = await Promise.all([
-    readSchedule(prisma),
-    prisma.setting.findUnique({ where: { key: 'tracking_schedule_history' } }),
-  ]);
-  const history = hist ? parseHistory(hist.value) : [];
-  return (date) => schedulesAt(history, cur, date);
-}
-
 const num = (v) => (v === undefined || v === null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 
 // Returns { point } (normalised for storage) or { reason } when the point must be rejected.
-// `schedule` is a schedule object or a function (date) => a schedule or a list of them (any may match).
-function validatePoint(raw, schedule = DEFAULT_SCHEDULE, now = new Date()) {
+function validatePoint(raw, now = new Date()) {
   if (!raw || typeof raw !== 'object') return { reason: 'invalid' };
   const recordedAt = new Date(raw.recordedAt);
   if (typeof raw.recordedAt !== 'string' || Number.isNaN(recordedAt.getTime())) return { reason: 'time' };
@@ -159,8 +61,6 @@ function validatePoint(raw, schedule = DEFAULT_SCHEDULE, now = new Date()) {
   const age = now.getTime() - recordedAt.getTime();
   if (age < -600000) return { reason: 'future' };
   if (age > 30 * DAY_MS) return { reason: 'old' };
-  const allowed = typeof schedule === 'function' ? [].concat(schedule(recordedAt)) : [schedule];
-  if (!allowed.some((s) => inSchedule(recordedAt, s))) return { reason: 'schedule' };
   const battery = num(raw.battery);
   return {
     point: {
@@ -290,7 +190,5 @@ function summarise(points, allStops) {
 }
 
 module.exports = {
-  DEFAULT_SCHEDULE, haversine, manilaParts, parseHM, inSchedule, validateSchedule, parseSchedule, readSchedule,
-  scheduleAt, schedulesAt, SCHEDULE_GRACE_MS, parseHistory, appendHistory, readScheduleResolver,
-  validatePoint, detectStops, matchStore, simplify, summarise, tMs,
+  ALWAYS_SCHEDULE, haversine, manilaParts, parseHM, validatePoint, detectStops, matchStore, simplify, summarise, tMs,
 };

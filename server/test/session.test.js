@@ -33,27 +33,29 @@ test('resetReason', () => {
   assert.equal(S.resetReason({ type: 'signed_in', at: at('07:00'), detail: null }, 'inst-bbbb', 'dev-1111'), null);
 });
 
-test('liveStatus: signed out beats tracking during hours, with a grace for the final upload', () => {
+test('liveStatus: signed out beats tracking at any hour, with a grace for the final upload', () => {
   const out = signedOut('10:00');
   // Points from just before / during the final upload: still signed out.
-  let r = S.liveStatus('tracking', out, at('10:01'), true);
+  let r = S.liveStatus('tracking', out, at('10:01'));
   assert.equal(r.status, 'signed_out');
   assert.equal(r.session.reason, 'code');
   assert.equal(r.session.issuedById, 3);
   assert.equal(r.session.signedOutAt.getTime(), at('10:00').getTime());
-  assert.equal(S.liveStatus('signal_lost', out, at('09:00'), true).status, 'signed_out');
-  assert.equal(S.liveStatus('signal_lost', out, null, true).status, 'signed_out');
+  assert.equal(S.liveStatus('signal_lost', out, at('09:00')).status, 'signed_out');
+  assert.equal(S.liveStatus('signal_lost', out, null).status, 'signed_out');
   // A point well after the sign-out: another session is tracking.
-  r = S.liveStatus('tracking', out, at('10:03'), true);
+  r = S.liveStatus('tracking', out, at('10:03'));
   assert.equal(r.status, 'tracking');
   assert.ok(r.session);
-  // Outside hours the base status stands, the session is still reported.
-  r = S.liveStatus('off_duty', out, null, false);
-  assert.equal(r.status, 'off_duty');
-  assert.ok(r.session);
+  // Sunday 22:00: no work hours any more, still signed out.
+  const sun = { type: 'signed_out', at: new Date('2026-12-06T20:00:00+08:00'), detail: { reason: 'code', issuedById: 3 } };
+  r = S.liveStatus('signal_lost', sun, new Date('2026-12-06T19:00:00+08:00'));
+  assert.equal(r.status, 'signed_out');
+  // No open session: signal_lost stays signal_lost.
+  assert.equal(S.liveStatus('signal_lost', null, null).status, 'signal_lost');
   // Signed in again, or never signed out.
-  assert.deepEqual(S.liveStatus('signal_lost', signedIn('inst-aaaa', 'dev-1111', '10:05'), null, true), { status: 'signal_lost', session: null });
-  assert.deepEqual(S.liveStatus('tracking', null, at('10:00'), true), { status: 'tracking', session: null });
+  assert.deepEqual(S.liveStatus('signal_lost', signedIn('inst-aaaa', 'dev-1111', '10:05'), null), { status: 'signal_lost', session: null });
+  assert.deepEqual(S.liveStatus('tracking', null, at('10:00')), { status: 'tracking', session: null });
 });
 
 test('openSession keeps the server-side reason, defaulting to code', () => {
@@ -123,7 +125,6 @@ test('recordRevoked only logs when a tablet session is open', async () => {
 });
 
 test('session events in the device log', () => {
-  const SCHEDULE = { days: [1, 2, 3, 4, 5, 6], start: '07:00', end: '18:00' };
   const now = at('12:00');
   // Tablets can't send them.
   for (const type of ['signed_out', 'signed_in', 'session_reset']) {
@@ -134,7 +135,7 @@ test('session events in the device log', () => {
     { type: 'session_reset', at: at('10:00'), detail: { reason: 'data_cleared' } },
     { type: 'gps_off', at: at('10:30') }, signedOut('11:00'),
   ];
-  const log = D.dayLog(events, { day: '2026-12-07', schedule: SCHEDULE, now });
+  const log = D.dayLog(events, { day: '2026-12-07', now });
   const session = log.gaps.filter((g) => g.kind === 'session');
   assert.equal(session.length, 2);
   assert.equal(session[0].durationS, 3600);

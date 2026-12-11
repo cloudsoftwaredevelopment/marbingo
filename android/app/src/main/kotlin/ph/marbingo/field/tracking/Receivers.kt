@@ -15,7 +15,7 @@ private fun BroadcastReceiver.reschedule(context: Context) {
     }
 }
 
-/** The exact alarm: work hours start or end (or the on-duty watchdog fires). Starts/stops the service and sets the next alarm. */
+/** The exact alarm: the watchdog fires. Starts the service if the OS killed it and sets the next alarm. */
 class TrackingAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == ACTION_TICK) reschedule(context)
@@ -23,7 +23,7 @@ class TrackingAlarmReceiver : BroadcastReceiver() {
     companion object { const val ACTION_TICK = "ph.marbingo.field.TRACKING_TICK" }
 }
 
-/** Alarms don't survive a reboot or an app update, and a clock/timezone change moves the window. */
+/** Alarms don't survive a reboot or an app update, and a clock/timezone change drops the alarm. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {

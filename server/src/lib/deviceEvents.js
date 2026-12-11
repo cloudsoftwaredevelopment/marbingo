@@ -1,7 +1,6 @@
 // Pure helpers for the tablet device log (no DB). Events are state changes; gaps are open→close pairs per kind,
-// clipped to the work window of a Manila day. See docs/tracking-api.md "Device log".
+// clipped to a Manila day. See docs/tracking-api.md "Device log".
 const { parseIso, startOfDay } = require('./periods');
-const { manilaParts, parseHM } = require('./tracking');
 
 const DAY_MS = 86400000;
 const MAX_AGE_MS = 30 * DAY_MS;
@@ -97,13 +96,12 @@ function buildGaps(events) {
   return out.sort((a, b) => a.start - b.start);
 }
 
-// The [start, end) work window of a Manila day in ms, or null on a day off.
-function workWindow(day, schedule) {
+// The [start, end) bounds of a Manila day in ms, or null for a bad date.
+function workWindow(day) {
   const dn = parseIso(day);
   if (dn === null) return null;
   const t0 = startOfDay(dn).getTime();
-  if (!schedule.days.includes(manilaParts(new Date(t0)).dow)) return null;
-  return [t0 + parseHM(schedule.start) * 60000, t0 + parseHM(schedule.end) * 60000];
+  return [t0, t0 + DAY_MS];
 }
 
 // Total seconds covered by possibly overlapping [a, b] intervals.
@@ -118,9 +116,9 @@ function unionS(intervals) {
   return Math.round(total / 1000);
 }
 
-// A Manila day's device log: gaps clipped to its work window, one-off events, and totals.
-function dayLog(events, { day, schedule, now = new Date() }) {
-  const win = workWindow(day, schedule);
+// A Manila day's device log: gaps clipped to the day, one-off events, and totals.
+function dayLog(events, { day, now = new Date() }) {
+  const win = workWindow(day);
   const empty = { gaps: [], instants: [], summary: { noLocationS: 0, offlineS: 0, byKind: {} } };
   if (!win) return empty;
   const nowMs = now.getTime();

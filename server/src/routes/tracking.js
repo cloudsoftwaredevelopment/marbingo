@@ -133,12 +133,11 @@ router.post('/points', uploaders, wrap(async (req, res) => {
   // Data Privacy Act: no location is stored until the agent has acknowledged the tracking notice.
   if (!req.user.trackingConsentAt) return fail(res, 403, 'Accept the location sharing notice in the app first.');
   if (list.length > MAX_POINTS) return fail(res, 400, `Send at most ${MAX_POINTS} points at a time.`);
-  const schedule = await T.readScheduleResolver(prisma);
   const now = new Date();
   const valid = [];
   const rejectedReasons = {};
   for (const raw of list) {
-    const r = T.validatePoint(raw, schedule, now);
+    const r = T.validatePoint(raw, now);
     if (r.point) valid.push({ ...r.point, agentId: req.user.id });
     else rejectedReasons[r.reason] = (rejectedReasons[r.reason] || 0) + 1;
   }
@@ -185,9 +184,12 @@ router.post('/events', uploaders, wrap(async (req, res) => {
   }
 }));
 
+// Records the latest acceptance: the 0.13 app asks again once because its notice changed (tracked whenever signed
+// in, any day and hour), and the record must show when the agent accepted that notice. The app posts once per acceptance.
 router.post('/consent', uploaders, wrap(async (req, res) => {
-  await prisma.user.updateMany({ where: { id: req.user.id, trackingConsentAt: null }, data: { trackingConsentAt: new Date() } });
-  const u = await prisma.user.findUnique({ where: { id: req.user.id }, select: { trackingConsentAt: true } });
+  const u = await prisma.user.update({
+    where: { id: req.user.id }, data: { trackingConsentAt: new Date() }, select: { trackingConsentAt: true },
+  });
   res.json({ trackingConsentAt: u.trackingConsentAt });
 }));
 
@@ -197,7 +199,6 @@ router.get('/live', manager, wrap(async (req, res) => {
   const agents = await prisma.user.findMany({
     where: { role: 'AGENT', active: true }, orderBy: [{ firstName: 'asc' }, { id: 'asc' }],
   });
-  const schedule = await T.readSchedule(prisma);
   const now = new Date();
   const day = today();
   const out = [];
@@ -215,12 +216,9 @@ router.get('/live', manager, wrap(async (req, res) => {
       S.lastSessionEvent(prisma, a.id),
     ]);
     withSessionEvent(events, lastSession); // a sign-out older than the look-back still holds until the next sign-in
-    const log = D.dayLog(events, { day, schedule, now });
-    const inHours = T.inSchedule(now, schedule);
-    let base = 'off_duty';
-    if (last && now - last.recordedAt < 300000) base = 'tracking';
-    else if (inHours) base = 'signal_lost';
-    const { status, session } = S.liveStatus(base, lastSession, last ? last.recordedAt : null, inHours);
+    const log = D.dayLog(events, { day, now });
+    const base = last && now - last.recordedAt < 300000 ? 'tracking' : 'signal_lost';
+    const { status, session } = S.liveStatus(base, lastSession, last ? last.recordedAt : null);
     if (session && session.issuedById) issuerIds.add(session.issuedById);
     out.push({
       agent: userRef(a),
@@ -231,7 +229,7 @@ router.get('/live', manager, wrap(async (req, res) => {
       } : null,
       todayStops: stops.filter((s) => s.kind !== 'traffic').length,
       todayDistanceM: T.summarise(points, stops).distanceM,
-      alert: T.inSchedule(now, schedule) ? D.currentAlert(events) : null,
+      alert: D.currentAlert(events),
       todayNoLocationS: log.summary.noLocationS,
       todayOfflineS: log.summary.offlineS,
     });
@@ -305,7 +303,6 @@ router.get('/device-log', manager, wrap(async (req, res) => {
   if (!Number.isInteger(agentId) || agentId < 1) return fail(res, 400, 'Choose an agent.', { agentId: 'Choose an agent.' });
   const day = req.query.date ? String(req.query.date) : today();
   if (parseIso(day) === null) return fail(res, 400, 'Date must be YYYY-MM-DD.', { date: 'Date must be YYYY-MM-DD.' });
-  const schedule = await T.readSchedule(prisma);
   const from = new Date(dayStart(day).getTime() - LOOKBACK_MS);
   const [events, before] = await Promise.all([
     prisma.deviceEvent.findMany({
@@ -315,8 +312,8 @@ router.get('/device-log', manager, wrap(async (req, res) => {
     S.lastSessionEvent(prisma, agentId, from), // a sign-out from before the look-back may still be open
   ]);
   withSessionEvent(events, before);
-  const win = D.workWindow(day, schedule);
-  const log = D.dayLog(events, { day, schedule, now: new Date() });
+  const win = D.workWindow(day);
+  const log = D.dayLog(events, { day, now: new Date() });
   const ids = log.gaps.filter((g) => g.kind === 'session' && g.detail && Number.isInteger(g.detail.issuedById)).map((g) => g.detail.issuedById);
   const names = await userNames(ids);
   for (const g of log.gaps) {

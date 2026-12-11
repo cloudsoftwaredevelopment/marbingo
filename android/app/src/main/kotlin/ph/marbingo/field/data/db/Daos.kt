@@ -127,8 +127,6 @@ interface TrackingMetaDao {
     @Query("SELECT * FROM tracking_meta WHERE id = 1") suspend fun get(): TrackingMetaEntity?
     @Query("INSERT OR IGNORE INTO tracking_meta (id, consentSynced) VALUES (1, 0)") suspend fun ensureRow()
 
-    @Query("UPDATE tracking_meta SET scheduleDays = :days, scheduleStart = :start, scheduleEnd = :end WHERE id = 1")
-    suspend fun updateSchedule(days: String, start: String, end: String)
     @Query("UPDATE tracking_meta SET consentAt = :at, consentSynced = :synced WHERE id = 1")
     suspend fun updateConsent(at: Long?, synced: Boolean)
     @Query("UPDATE tracking_meta SET consentSynced = 1 WHERE id = 1") suspend fun markConsentSynced()
@@ -137,7 +135,6 @@ interface TrackingMetaDao {
     @Query("UPDATE tracking_meta SET lastUploadAt = :at, lastError = NULL WHERE id = 1") suspend fun updateLastUpload(at: Long)
     @Query("UPDATE tracking_meta SET lastError = :error WHERE id = 1") suspend fun updateError(error: String?)
 
-    suspend fun saveSchedule(days: String, start: String, end: String) { ensureRow(); updateSchedule(days, start, end) }
     suspend fun saveConsent(at: Long?, synced: Boolean) { ensureRow(); updateConsent(at, synced) }
     suspend fun saveLastFix(at: Long) { ensureRow(); updateLastFix(at) }
     suspend fun saveLastUpload(at: Long) { ensureRow(); updateLastUpload(at) }

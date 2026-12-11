@@ -49,7 +49,7 @@ interface MonitorStore {
  * Records the device log (docs/tracking-api.md "Device log") into the device_events outbox: state changes
  * (mobile data, airplane mode, signal, GPS, permission, automatic time, fake GPS) plus what happened while the
  * tracking service wasn't running (power off/on from the boot count, the app being killed from a stale heartbeat).
- * Only used during work hours: the service and [TrackingRepository.ensureScheduled] call it then.
+ * Used while signed in with consent: the service and [TrackingRepository.ensureScheduled] call it then.
  */
 class DeviceMonitor(
     private val db: AppDatabase,

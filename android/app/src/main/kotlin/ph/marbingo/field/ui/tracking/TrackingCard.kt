@@ -37,13 +37,13 @@ fun trackingSummary(s: TrackingState): TrackingSummary {
     val sentAgo = s.lastUploadAt?.let { (s.now - it).coerceAtLeast(0) }
     return when {
         s.needsAttention -> TrackingSummary("Location sharing is off. Tap to fix.", null, Tone.Danger, isBanner = true)
-        s.inHoursNow && s.serviceRunning && s.lastError == ApiErrors.OFFLINE -> TrackingSummary(
+        s.serviceRunning && s.lastError == ApiErrors.OFFLINE -> TrackingSummary(
             "Sharing location",
             if (s.pendingPoints > 0) "Offline · ${Fmt.plural(s.pendingPoints, "point")} waiting, sent when back online"
             else "Offline · sent when back online",
             Tone.Warn, false,
         )
-        s.inHoursNow && s.serviceRunning && sentAgo != null && sentAgo <= LIVE_WINDOW_MS -> TrackingSummary(
+        s.serviceRunning && sentAgo != null && sentAgo <= LIVE_WINDOW_MS -> TrackingSummary(
             "Sharing live",
             listOfNotNull(
                 "last sent ${sentAgoLabel(sentAgo)}",
@@ -51,20 +51,12 @@ fun trackingSummary(s: TrackingState): TrackingSummary {
             ).joinToString(" · "),
             Tone.Good, false,
         )
-        s.inHoursNow && s.serviceRunning -> TrackingSummary(
+        s.serviceRunning -> TrackingSummary(
             "Sharing location",
             listOfNotNull(s.lastFixAt?.let { "last fix ${Fmt.relative(it, s.now)}" } ?: "waiting for first fix", points).joinToString(" · "),
             Tone.Good, false,
         )
-        s.inHoursNow -> TrackingSummary("Starting location sharing…", points, Tone.Warn, false)
-        else -> {
-            val next = s.schedule.nextStartLabel(s.now)
-            TrackingSummary(
-                if (next != null) "Off duty · starts $next" else "Off duty",
-                listOfNotNull(if (!s.setupComplete) "Setup needed. Tap to finish." else null, points).joinToString(" · ").ifEmpty { null },
-                if (s.setupComplete) Tone.Neutral else Tone.Warn, false,
-            )
-        }
+        else -> TrackingSummary("Starting location sharing…", points, Tone.Warn, false)
     }
 }
 

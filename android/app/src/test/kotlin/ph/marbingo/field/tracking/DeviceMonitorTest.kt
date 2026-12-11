@@ -118,7 +118,7 @@ class DeviceMonitorTest {
         monitor.onServiceStart()
         advance(60_000)
         monitor.onServiceStart() // START_STICKY restart within the grace period
-        monitor.onServiceStop() // end of work hours
+        monitor.onServiceStop() // signed out
         advance(13 * 3600_000L)
         monitor.onServiceStart() // next morning, same boot
         assertEquals(emptyList<Pair<String, Long>>(), events())

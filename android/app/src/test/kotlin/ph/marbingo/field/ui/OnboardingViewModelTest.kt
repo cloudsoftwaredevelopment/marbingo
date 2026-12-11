@@ -105,10 +105,12 @@ class OnboardingViewModelTest {
         assertNull(build(state(), brand = "").brandTip)
     }
 
-    @Test fun noticeUsesTheScheduleFromTheServer() {
-        val txt = OnboardingViewModel.noticeText(TrackingState().schedule)
-        assertTrue(txt.contains("Mon–Sat, 7:00–18:00"))
-        assertTrue(txt.contains("not collected outside these hours"))
+    @Test fun noticeSaysTrackingIsAlwaysOnUntilSignOut() {
+        val txt = OnboardingViewModel.NOTICE_TEXT
+        assertTrue(txt.contains("at all times"))
+        assertTrue(txt.contains("take the tablet home"))
+        assertTrue(txt.contains("sign-out code from your manager"))
+        assertFalse(txt.contains("outside these hours"))
         assertTrue(txt.contains("12 months"))
     }
 
@@ -120,7 +122,7 @@ class OnboardingViewModelTest {
 
         vm.giveConsent()
         assertEquals(1, tracking.consentCalls)
-        assertEquals(1, tracking.ensureCalls) // starts sharing right away when on duty
+        assertEquals(1, tracking.ensureCalls) // starts sharing right away
         assertEquals(SetupStep.PRECISE, vm.ui.value.current)
 
         tracking.current.value = state(consent = true, fine = true, bg = true, battery = true)
