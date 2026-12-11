@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendPointsToTrack, manilaDay, mergeFetchedTrack, mergeLiveList, mergePointsIntoAgents, staleTracking } from '../src/pages/map/liveMerge.js';
+import { appendPointsToTrack, manilaDay, mergeFetchedTrack, mergeLiveList, mergePointsIntoAgents, staleTracking, SIGNED_OUT_GRACE_MS } from '../src/pages/map/liveMerge.js';
 
 const ag = (id, rec, extra = {}) => ({ agent: { id, firstName: 'A' + id, lastName: 'L' }, status: 'signal_lost', last: rec ? { recordedAt: rec, lat: 9, lng: 123, accuracy: 5, speed: 0, battery: 50 } : null, ...extra });
 const pt = (t, lat = 9.3, lng = 123.3, accuracy = 5) => ({ t, lat, lng, accuracy, speed: 1, battery: 80 });
@@ -119,4 +119,37 @@ test('mergePointsIntoAgents: an old backfilled point updates the trail but keeps
   assert.equal(old.agents[0].status, 'signal_lost');
   const fresh = mergePointsIntoAgents(agents, 1, [pt('2026-12-04T02:58:00Z')], now);
   assert.equal(fresh.agents[0].status, 'tracking');
+});
+
+const so = (id, last) => ag(id, last, { status: 'signed_out', session: { signedOutAt: '2026-12-04T01:00:00Z', reason: 'code', issuedById: 9, issuedBy: null, discarded: null } });
+
+test('SIGNED_OUT_GRACE_MS is 2 minutes', () => assert.equal(SIGNED_OUT_GRACE_MS, 120000));
+
+test('mergeLiveList: signed_out row with a local point inside the grace stays signed_out, keeps session', () => {
+  const prev = [ag(1, '2026-12-04T01:01:00Z', { status: 'tracking' })];
+  const next = [so(1, '2026-12-04T00:59:00Z')];
+  const r = mergeLiveList(prev, next);
+  assert.equal(r[0].status, 'signed_out');
+  assert.equal(r[0].last.recordedAt, '2026-12-04T01:01:00Z');
+  assert.equal(r[0].session.reason, 'code');
+});
+
+test('mergeLiveList: a local point after the grace turns signed_out into tracking', () => {
+  const prev = [ag(1, '2026-12-04T01:03:00Z', { status: 'tracking' })];
+  const r = mergeLiveList(prev, [so(1, '2026-12-04T00:59:00Z')]);
+  assert.equal(r[0].status, 'tracking');
+});
+
+test('mergePointsIntoAgents: SSE points inside the grace keep signed_out', () => {
+  const agents = [so(1, '2026-12-04T00:59:00Z')];
+  const r = mergePointsIntoAgents(agents, 1, [pt('2026-12-04T01:01:30Z')], Date.parse('2026-12-04T01:01:35Z'));
+  assert.equal(r.agents[0].status, 'signed_out');
+  assert.equal(r.agents[0].last.recordedAt, '2026-12-04T01:01:30Z');
+  assert.equal(r.agents[0].session, agents[0].session);
+});
+
+test('mergePointsIntoAgents: points after the grace flip signed_out to tracking', () => {
+  const agents = [so(1, '2026-12-04T00:59:00Z')];
+  const r = mergePointsIntoAgents(agents, 1, [pt('2026-12-04T01:02:01Z')], Date.parse('2026-12-04T01:02:05Z'));
+  assert.equal(r.agents[0].status, 'tracking');
 });

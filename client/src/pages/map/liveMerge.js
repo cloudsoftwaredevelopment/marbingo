@@ -22,6 +22,11 @@ function extendRoute(route, pts) {
 // Same limit as the server's live status (tracking = last point under 5 minutes old).
 export const LIVE_MS = 300000;
 
+// A signed-out agent stays signed out unless a point is newer than the sign-out plus this grace
+// (the tablet uploads its last points right after signing out).
+export const SIGNED_OUT_GRACE_MS = 120000;
+const pastGrace = (session, pointIso) => !session?.signedOutAt || ms(pointIso) > ms(session.signedOutAt) + SIGNED_OUT_GRACE_MS;
+
 // A backfilled (old) point updates the trail but must not flip the agent to 'tracking'.
 export function mergePointsIntoAgents(agents, agentId, points, now = Date.now()) {
   const i = agents.findIndex((a) => a.agent.id === agentId);
@@ -31,7 +36,9 @@ export function mergePointsIntoAgents(agents, agentId, points, now = Date.now())
   const a = agents[i];
   if (a.last?.recordedAt && ms(n.t) <= ms(a.last.recordedAt)) return { agents, known: true };
   const next = agents.slice();
-  next[i] = { ...a, last: { recordedAt: n.t, lat: n.lat, lng: n.lng, accuracy: n.accuracy, speed: n.speed, battery: n.battery }, status: now - ms(n.t) < LIVE_MS ? 'tracking' : a.status };
+  const keepSignedOut = a.status === 'signed_out' && !pastGrace(a.session, n.t);
+  const status = keepSignedOut ? 'signed_out' : now - ms(n.t) < LIVE_MS ? 'tracking' : a.status;
+  next[i] = { ...a, last: { recordedAt: n.t, lat: n.lat, lng: n.lng, accuracy: n.accuracy, speed: n.speed, battery: n.battery }, status };
   return { agents: next, known: true };
 }
 
@@ -82,7 +89,8 @@ export function mergeLiveList(prev, next) {
     let out = n;
     if (p.agent.firstName === n.agent.firstName && p.agent.lastName === n.agent.lastName) out = { ...out, agent: p.agent };
     if (p.last?.recordedAt && (!n.last?.recordedAt || ms(p.last.recordedAt) > ms(n.last.recordedAt))) {
-      out = { ...out, last: p.last, status: 'tracking' };
+      const keepSignedOut = n.status === 'signed_out' && !pastGrace(n.session, p.last.recordedAt);
+      out = { ...out, last: p.last, status: keepSignedOut ? 'signed_out' : 'tracking' };
     }
     return out;
   });

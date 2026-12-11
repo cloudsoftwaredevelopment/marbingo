@@ -1,7 +1,9 @@
 import { agentName, fmtDur, fmtTime } from './util';
+import { discardedText, reasonText, resetText, sessionText } from './signOutCode';
 
 // Gap kinds from the tablet's device log (docs/tracking-api.md "Device log"). tone: bad = no location recorded.
 const KINDS = {
+  session: { label: 'Signed out', tone: 'bad' },
   power: { label: 'Tablet switched off', tone: 'bad' },
   app: { label: 'App stopped (force-stopped or closed by the phone)', tone: 'bad' },
   mock: { label: 'Fake GPS app in use', tone: 'bad' },
@@ -23,11 +25,18 @@ const shiftText = (ms) => `${fmtDur(Math.abs(ms) / 1000)} ${ms < 0 ? 'back' : 'a
 function instantLabel(e) {
   if (e.type === 'clock_changed') return `Clock changed by hand (${shiftText(e.detail?.shiftMs || 0)})`;
   if (e.type === 'clock_skew') return `Tablet clock is ${fmtDur(Math.abs(e.detail?.shiftMs || 0) / 1000)} ${e.detail?.shiftMs < 0 ? 'behind' : 'ahead'} — times may be off`;
+  if (e.type === 'session_reset') return resetText(e.detail?.reason);
   return e.type;
 }
 
 function gapNote(g) {
   const bits = [];
+  if (g.kind === 'session') {
+    const why = reasonText(g.detail?.reason, g.detail?.issuedBy || null) || (g.detail?.issuedBy ? reasonText('code', g.detail.issuedBy) : '');
+    if (why) bits.push(why);
+    const lost = discardedText(g.detail?.discarded);
+    if (lost) bits.push(lost);
+  }
   if (g.kind === 'power' && g.detail?.estimated) bits.push('start time approximate');
   if (g.kind === 'power' && g.detail?.battery != null) bits.push(`battery ${g.detail.battery}%`);
   if (g.kind === 'data' || g.kind === 'airplane' || g.kind === 'signal') bits.push('GPS still recorded, uploaded later');
@@ -36,26 +45,30 @@ function gapNote(g) {
 
 // Live list: agents whose tablet has a problem right now.
 export function DeviceAlerts({ agents, onPick }) {
-  const rows = agents.filter((a) => a.alert || a.status === 'signal_lost');
+  const rows = agents.filter((a) => a.alert || a.status === 'signal_lost' || a.status === 'signed_out');
   if (!rows.length) return null;
   return (
     <section className="card mp-timeline" aria-label="Device alerts">
       <h3 className="h2" style={{ fontSize: 16 }}>Device alerts now</h3>
       <ul className="mp-list">
-        {rows.map((a) => (
+        {rows.map((a) => {
+          const signedOut = a.status === 'signed_out' || a.alert?.kind === 'session';
+          return (
           <li key={a.agent.id}>
             <button type="button" className="mp-rowbtn" onClick={() => onPick(a.agent.id)}>
-              <span className={'dl-dot ' + (a.alert ? KINDS[a.alert.kind]?.tone || 'warn' : 'muted')} aria-hidden="true" />
+              <span className={'dl-dot ' + (signedOut ? 'bad' : a.alert ? KINDS[a.alert.kind]?.tone || 'warn' : 'muted')} aria-hidden="true" />
               <span className="mp-rowmain">
                 <strong>{agentName(a.agent)}</strong>
                 <span className="hint">
-                  {a.alert ? `${gapLabel(a.alert.kind, a.alert.detail)} since ${fmtTime(a.alert.since)}`
-                    : `No update since ${fmtTime(a.last?.recordedAt)}`}
+                  {signedOut ? (a.session ? sessionText(a.session) : 'Signed out')
+                    : a.alert ? `${gapLabel(a.alert.kind, a.alert.detail)} since ${fmtTime(a.alert.since)}`
+                      : `No update since ${fmtTime(a.last?.recordedAt)}`}
                 </span>
               </span>
             </button>
           </li>
-        ))}
+          );
+        })}
       </ul>
     </section>
   );

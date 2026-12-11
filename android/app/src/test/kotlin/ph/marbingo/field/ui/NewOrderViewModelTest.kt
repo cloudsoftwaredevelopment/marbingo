@@ -14,6 +14,9 @@ import ph.marbingo.field.data.SyncStatus
 import ph.marbingo.field.ui.neworder.*
 import ph.marbingo.field.ui.preview.*
 import ph.marbingo.field.ui.settings.SettingsViewModel
+import ph.marbingo.field.ui.settings.SignOutStep
+import ph.marbingo.field.data.SignOutResult
+import kotlinx.coroutines.runBlocking
 import ph.marbingo.field.ui.auth.SignInViewModel
 import ph.marbingo.field.ui.orders.OrderFilter
 import ph.marbingo.field.data.SyncState
@@ -189,17 +192,91 @@ class NewOrderViewModelTest {
         assertEquals("A visit can have at most 6 photos.", vm.visit.error.value)
     }
 
-    @Test fun signOutRefusalShowsDialogThenForces() = runTest {
-        val auth = FakeAuth(refuseUnlessForced = true)
-        val deps = FakeDeps(auth = auth, sync = FakeSync(SyncStatus(null, 2, 0, false, null)))
-        val vm = SettingsViewModel(deps)
+    private fun agentVm(auth: FakeAuth, sync: FakeSync = FakeSync()) = SettingsViewModel(FakeDeps(auth = auth, sync = sync))
+
+    @Test fun agentSignOutAsksForCodeThenSignsOut() = runTest {
+        val auth = FakeAuth()
+        val vm = agentVm(auth)
         vm.signOut()
-        assertEquals("2 orders haven't synced yet. Sign out anyway and lose them?", vm.forceSignOutText.value)
+        assertEquals(SignOutStep.Code(busy = false, error = null), vm.signOutStep.value)
+        assertNotNull(auth.sessionState.value)
+        vm.submitCode("123456")
+        assertEquals("123456", auth.lastCode)
+        assertEquals(SignOutStep.None, vm.signOutStep.value)
+        assertNull(auth.sessionState.value)
+    }
+
+    @Test fun shortCodeIsNotSent() = runTest {
+        val auth = FakeAuth()
+        val vm = agentVm(auth)
+        vm.signOut()
+        vm.submitCode("123")
+        assertEquals(1, auth.signOutCalls) // only the first call, which asked for the code
+    }
+
+    @Test fun codeErrorsAreShownInTheCodeDialog() = runTest {
+        val auth = FakeAuth()
+        val vm = agentVm(auth)
+        vm.signOut()
+        fun expect(r: SignOutResult, text: String) = runBlocking {
+            auth.signOutResult = r
+            vm.submitCode("123456")
+            assertEquals(SignOutStep.Code(busy = false, error = text), vm.signOutStep.value)
+        }
+        expect(SignOutResult.WrongCode(2), "Wrong code. 2 tries left.")
+        expect(SignOutResult.WrongCode(1), "Wrong code. 1 try left.")
+        expect(SignOutResult.Locked, "Too many wrong tries. Ask your manager for a new code.")
+        expect(SignOutResult.NoCode, "This code is no longer valid. Ask your manager for a new one.")
+        expect(SignOutResult.Offline, "No connection. Signing out needs a connection, try again when you have signal.")
+        expect(SignOutResult.Failed("Server said no"), "Server said no")
+        assertNotNull(auth.sessionState.value)
+    }
+
+    @Test fun unsentWorkAsksThenForcesWithTheSameCode() = runTest {
+        val auth = FakeAuth(refuseUnlessForced = true)
+        val vm = agentVm(auth, FakeSync(SyncStatus(null, 2, 0, false, null)))
+        vm.signOut()
+        vm.submitCode("123456")
+        assertEquals(SignOutStep.Unsent("2 orders haven't synced yet. Sign out anyway and lose them?"), vm.signOutStep.value)
         assertNotNull(auth.sessionState.value)
         vm.forceSignOut()
-        assertNull(vm.forceSignOutText.value)
+        assertEquals("123456", auth.lastCode)
         assertTrue(auth.forced == true)
+        assertEquals(SignOutStep.None, vm.signOutStep.value)
         assertNull(auth.sessionState.value)
+    }
+
+    @Test fun cancellingTheCodeDialogForgetsTheCode() = runTest {
+        val auth = FakeAuth()
+        val vm = agentVm(auth)
+        vm.signOut(); vm.dismissSignOut()
+        assertEquals(SignOutStep.None, vm.signOutStep.value)
+        assertNotNull(auth.sessionState.value)
+    }
+
+    @Test fun managerSignsOutWithoutCode() = runTest {
+        val auth = FakeAuth(Sample.session.copy(role = "MANAGER"))
+        val vm = agentVm(auth)
+        vm.signOut()
+        assertEquals(SignOutStep.None, vm.signOutStep.value)
+        assertNull(auth.sessionState.value)
+        assertNull(auth.lastCode)
+    }
+
+    @Test fun managerForcedSignOutNeverShowsTheCodeDialog() = runTest {
+        val auth = FakeAuth(Sample.session.copy(role = "MANAGER"), refuseUnlessForced = true)
+        val vm = agentVm(auth, FakeSync(SyncStatus(null, 2, 0, false, null)))
+        val seen = mutableListOf<SignOutStep>()
+        val job = launch(UnconfinedTestDispatcher(testScheduler)) { vm.signOutStep.collect { seen += it } }
+        vm.signOut()
+        assertTrue(vm.signOutStep.value is SignOutStep.Unsent)
+        vm.forceSignOut()
+        assertEquals(SignOutStep.None, vm.signOutStep.value)
+        assertNull(auth.sessionState.value)
+        assertNull(auth.lastCode)
+        assertTrue(seen.toString(), seen.none { it is SignOutStep.Code })
+        assertFalse(vm.busy.value)
+        job.cancel()
     }
 
     @Test fun refusalTextMentionsLocationPoints() {
@@ -209,14 +286,6 @@ class NewOrderViewModelTest {
             SettingsViewModel.refusalText(SyncStatus(null, 1, 0, false, null, waitingLocation = 3)))
         assertEquals("2 store visits haven't synced yet, and 1 location point hasn't been sent. Sign out anyway and lose them?",
             SettingsViewModel.refusalText(SyncStatus(null, 0, 0, false, null, waitingLocation = 1, waitingVisits = 2)))
-    }
-
-    @Test fun signOutWithoutPendingGoesStraightThrough() = runTest {
-        val auth = FakeAuth()
-        val vm = SettingsViewModel(FakeDeps(auth = auth))
-        vm.signOut()
-        assertNull(vm.forceSignOutText.value)
-        assertNull(auth.sessionState.value)
     }
 
     @Test fun signInShowsExceptionMessage() = runTest {

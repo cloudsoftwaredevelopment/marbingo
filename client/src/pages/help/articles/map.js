@@ -42,10 +42,11 @@ export default [
         'Tap an agent\'s marker to see a small card.',
         'The card shows their status, **Last seen**, speed, battery, and **Today** (number of stops and kilometres).'
       ] },
-      { type: 'h', text: 'The three statuses' },
+      { type: 'h', text: 'The statuses' },
       { type: 'list', items: [
         '**Tracking**: the tablet sent a location in the last 5 minutes. All is normal.',
         '**Signal lost**: it is work time but nothing has arrived for a while. The tablet may be in a dead zone, off, or out of battery. See [[map-device-log|the Device log]] to find out why.',
+        '**Signed out**: the agent signed out of the tablet app (or was signed out). The marker is grey with a dashed ring at the last known position, and the card says who made the code. See [[map-signout-codes|Sign-out codes]].',
         '**Off duty**: outside the work schedule. These markers are hidden unless you select that agent.'
       ] },
       { type: 'tip', text: 'Agents whose tablet has a problem right now are listed under **Device alerts now**. Tap a name to jump to that agent\'s day. See [[map-device-alerts|Device alerts now]].' },
@@ -146,6 +147,7 @@ export default [
         '**Offline**: time with no internet (airplane mode, mobile data off, or no signal). The location was **still recorded** and uploads later, so the route is not lost.'
       ] },
       { type: 'p', text: '**Battery saver may pause tracking** is only a warning: the tablet still records location, but Android battery optimisation is not turned off for Marbingo Field, so it may stop in the background. It counts in neither total.' },
+      { type: 'p', text: 'A single line **Signed in again without a sign-out code** means the agent got back to the sign-in screen without a code: the app was reinstalled or its data was cleared, or they signed in on another (or factory-reset) tablet. Ask the agent what happened.' },
       { type: 'h', text: 'Colours' },
       { type: 'list', items: [
         'Red: no location was recorded.',
@@ -155,6 +157,7 @@ export default [
       ] },
       { type: 'h', text: 'Each gap type' },
       { type: 'list', items: [
+        '**Signed out** (red): the agent is signed out of the app, so nothing is recorded. The row says why, for example "code from Maria Santos", "password changed", "password reset by a manager" or "account deactivated", and how many unsent items were deleted from the tablet. See [[map-signout-codes|Sign-out codes]].',
         '**Tablet switched off** (red): the tablet was powered down. If the battery was at 5% or less, it says **Tablet off (battery died)**. If the tablet shut down without warning, the start is a good guess, marked **start time approximate**.',
         '**App stopped (force-stopped or closed by the phone)** (red): the tracking app was closed for more than 3 minutes, either by the agent or by the phone to save battery.',
         '**Fake GPS app in use** (red): the tablet was sending made-up locations from a mock-location app. Those locations are not saved.',
@@ -181,6 +184,7 @@ export default [
       { type: 'p', text: 'On **Ecosystem Map** with **All agents** selected, a **Device alerts now** card lists agents whose tablet has a problem at this moment. It only appears when there is at least one.' },
       { type: 'list', items: [
         'An agent with an open gap shows its description and when it began, for example "Mobile data switched off since 9:12 AM". The dot colour matches the [[map-device-log|Device log]] colours.',
+        'An agent who is **Signed out** shows when and why, for example "Signed out at 10:42 AM · code from Maria Santos". See [[map-signout-codes|Sign-out codes]].',
         'An agent in **Signal lost** with no known cause shows "No update since" and the last time they were heard from.'
       ] },
       { type: 'steps', items: [
@@ -188,6 +192,47 @@ export default [
         'The page switches to that agent for today, with their route and Device log, so you can see what happened.'
       ] },
       { type: 'note', text: 'No signal alone is not shown as an alert, since brief dead zones are normal. Alerts show only during work hours.' }
+    ]
+  },
+  {
+    id: 'map-signout-codes',
+    title: 'Make a sign-out code for an agent',
+    app: 'web', category: C, roles: M,
+    summary: 'Agents can only sign out of the tablet app with a one-time code from you. Learn when to make one and what the map shows afterwards.',
+    keywords: ['sign out', 'logout', 'code', 'one-time code', 'signed out', 'password changed', 'reinstalled', 'data cleared', 'other tablet'],
+    blocks: [
+      { type: 'p', text: 'An agent cannot sign out of the Marbingo Field app on their own. They need a 6-digit code from a manager. This way the office always knows when a tablet stops tracking, and nobody can sign out quietly to hide a gap.' },
+      { type: 'h', text: 'Make a code' },
+      { type: 'steps', items: [
+        'Wait until the agent phones you and asks to sign out.',
+        'Open **Ecosystem Map** and pick the agent in **Agent**.',
+        'Tap **Sign-out code**, then **Make code**. The code appears in large digits, for example **482 913**.',
+        'Read it to the agent. They type it into the app (see [[app-sign-out|Sign out of the app]]).',
+        'The dialog shows **Used at …** when the agent is signed out. Tap **Close**.'
+      ] },
+      { type: 'warn', text: 'Make a code only while you are on the phone with the agent. Do not send it in a message.' },
+      { type: 'h', text: 'How a code works' },
+      { type: 'list', items: [
+        'It works **once** and only for **30 minutes**. The countdown is shown in the dialog.',
+        'After **5 wrong tries** it is locked. Make a new code.',
+        'Each agent has one active code. **New code** cancels the old one. **Cancel code** cancels it without making another.',
+        'The tablet needs a connection when the agent enters it. Without one, the agent cannot sign out.',
+        'You can make up to 10 codes per agent per hour.'
+      ] },
+      { type: 'h', text: 'What the map shows afterwards' },
+      { type: 'list', items: [
+        'The agent turns **Signed out**: a grey marker with a dashed ring at their last position. The card says **Signed out at 10:42 AM · code from Maria Santos**. If the tablet still held unsent items, it adds for example "deleted 340 unsent location points, 2 orders".',
+        'The agent\'s **Device log** shows a red **Signed out** gap until they sign in again.',
+        '**Signed out at … · password changed**: the agent changed their password on the web, which signs out the tablet.',
+        '**Signed out at … · password reset by a manager**: a manager set a new password for them.',
+        '**Signed out at … · account deactivated**: the account was switched off.',
+        '**Signed in again without a sign-out code**: the agent reached the sign-in screen without a code. Either the app was reinstalled or its data was cleared, or they signed in on another (or a factory-reset) tablet.'
+      ] },
+      { type: 'faq', items: [
+        { q: 'It says I made too many codes.', a: 'The limit is 10 per agent per hour. Wait a little, or use the code that is still active.' },
+        { q: 'The agent says the code does not work.', a: 'Check the status in the dialog. If it says **Expired**, **Locked** or **Cancelled**, tap **New code**. Make sure the agent has a connection.' },
+        { q: 'Can managers sign out without a code?', a: 'Yes. Only agents need a code.' }
+      ] }
     ]
   },
   {

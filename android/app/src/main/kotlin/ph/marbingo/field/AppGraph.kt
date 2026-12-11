@@ -53,7 +53,8 @@ class AppGraph(context: Context) {
         override suspend fun onDataCleared() { PhotoFiles.clear(appContext.filesDir) }
     }
 
-    val auth: AuthRepository by lazy { AuthRepositoryImpl(api, tokenStore, db, syncEngine, scheduler, authHooks) }
+    internal val identity: InstallIdentity by lazy { AndroidInstallIdentity(appContext) }
+    val auth: AuthRepository by lazy { AuthRepositoryImpl(api, tokenStore, db, syncEngine, scheduler, authHooks, identity) }
     val catalog: CatalogRepository by lazy { CatalogRepositoryImpl(db.items()) }
     val stores: StoreRepository by lazy { StoreRepositoryImpl(db.customers(), scheduler) }
     val orders: OrderRepository by lazy { OrderRepositoryImpl(db, api, tokenStore, scheduler) }
@@ -83,6 +84,7 @@ class AppGraph(context: Context) {
             scheduler.syncNow()
             resumeGate.markRan()
             appScope.launch { tracking.ensureScheduled() }
+            appScope.launch { auth.reportSession() } // e.g. updated to 0.12 while signed in
         }
     }
 }

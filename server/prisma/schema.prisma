@@ -77,6 +77,8 @@ model User {
   visits                  Visit[]
   stopLabels              StopLabel[]     @relation("StopLabelAgent")
   stopLabelsMade          StopLabel[]     @relation("StopLabelBy")
+  signOutCodes            SignOutCode[]   @relation("SignOutCodeAgent")
+  signOutCodesIssued      SignOutCode[]   @relation("SignOutCodeIssuer")
 
   @@map("users")
 }
@@ -334,6 +336,25 @@ model DeviceEvent {
   @@unique([agentId, type, at])
   @@index([agentId, at])
   @@map("device_events")
+}
+
+/// One-time code a manager gives an agent so they can sign out of the tablet app (lib/signOutCode.js).
+/// Only an HMAC of the code is stored. Single use, 30 minutes, locked after 5 wrong tries.
+model SignOutCode {
+  id         Int       @id @default(autoincrement())
+  agentId    Int       @map("agent_id")
+  agent      User      @relation("SignOutCodeAgent", fields: [agentId], references: [id])
+  issuedById Int       @map("issued_by_id")
+  issuedBy   User      @relation("SignOutCodeIssuer", fields: [issuedById], references: [id])
+  codeHash   String    @map("code_hash")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz
+  attempts   Int       @default(0)
+  usedAt     DateTime? @map("used_at") @db.Timestamptz
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz
+
+  @@index([agentId, createdAt])
+  @@map("sign_out_codes")
 }
 
 /// A detected stop (derived from location_points). Kept beyond the 12-month point retention.

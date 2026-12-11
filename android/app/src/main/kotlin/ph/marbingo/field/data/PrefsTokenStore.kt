@@ -41,9 +41,14 @@ class PrefsTokenStore(context: Context) : TokenStore {
         get() = if (prefs.contains(KEY_OWNER)) prefs.getInt(KEY_OWNER, -1) else null
         set(v) { prefs.edit().apply { if (v == null) remove(KEY_OWNER) else putInt(KEY_OWNER, v) }.apply() }
 
+    /** "userId:installId" once the server has logged this session as the tablet's (AuthRepository.reportSession). */
+    var sessionReportedFor: String?
+        get() = prefs.getString(KEY_REPORTED, null)
+        set(v) { prefs.edit().putString(KEY_REPORTED, v).apply() }
+
     /** Drops the session but keeps [dataOwnerId]. */
     override fun clear() {
-        prefs.edit().remove(KEY_ACCESS).remove(KEY_REFRESH).remove(KEY_USER).remove(KEY_SHOP_NAME).remove(KEY_SHOP_MARK).apply()
+        prefs.edit().remove(KEY_ACCESS).remove(KEY_REFRESH).remove(KEY_USER).remove(KEY_SHOP_NAME).remove(KEY_SHOP_MARK).remove(KEY_REPORTED).apply()
         bump()
     }
 
@@ -54,5 +59,6 @@ class PrefsTokenStore(context: Context) : TokenStore {
         const val KEY_SHOP_NAME = "shopName"
         const val KEY_SHOP_MARK = "shopMark"
         const val KEY_OWNER = "dataOwnerId"
+        const val KEY_REPORTED = "sessionReportedFor"
     }
 }

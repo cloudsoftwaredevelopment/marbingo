@@ -64,9 +64,11 @@ class SettingsViewModel(private val deps: UiDeps) : ViewModel() {
 
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
-    private val _forceSignOutText = MutableStateFlow<String?>(null)
-    /** Non-null while the "sign out anyway?" dialog is showing. */
-    val forceSignOutText: StateFlow<String?> = _forceSignOutText.asStateFlow()
+    private val _signOutStep = MutableStateFlow<SignOutStep>(SignOutStep.None)
+    /** Which sign-out dialog is showing: the manager's code, or the "sign out anyway?" warning. */
+    val signOutStep: StateFlow<SignOutStep> = _signOutStep.asStateFlow()
+    /** Kept so "Sign out anyway" can retry with the same code (the server hasn't used it up). */
+    private var enteredCode: String? = null
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
@@ -106,15 +108,14 @@ class SettingsViewModel(private val deps: UiDeps) : ViewModel() {
         }
     }
 
+    /** The Sign out button. Agents are asked for a code first; managers go straight through. */
     fun signOut() {
         if (_busy.value) return
         _busy.value = true
+        enteredCode = null
         viewModelScope.launch {
             try {
-                if (!deps.auth.signOut(false)) {
-                    val st = deps.sync.status.first()
-                    _forceSignOutText.value = refusalText(st)
-                }
+                handle(deps.auth.signOut(null))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -125,18 +126,60 @@ class SettingsViewModel(private val deps: UiDeps) : ViewModel() {
         }
     }
 
+    fun submitCode(code: String) {
+        if (code.length != SIGN_OUT_CODE_LENGTH || (_signOutStep.value as? SignOutStep.Code)?.busy == true) return
+        enteredCode = code
+        send(code, force = false)
+    }
+
+    /** "Sign out anyway": same code, but lose what hasn't been sent. */
     fun forceSignOut() {
-        _forceSignOutText.value = null
+        val code = enteredCode
+        send(code, force = true)
+    }
+
+    private fun send(code: String?, force: Boolean) {
+        // An agent's code dialog shows "Signing out..." meanwhile (a forced retry too, so it can't be pressed twice).
+        // A manager (no code) has no code dialog: the Sign out button just stays busy.
+        _signOutStep.value = if (code != null) SignOutStep.Code(busy = true, error = null) else SignOutStep.None
+        _busy.value = true
         viewModelScope.launch {
-            try { deps.auth.signOut(true) } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                _messages.tryEmit(e.message ?: "Could not sign out")
+            try {
+                handle(deps.auth.signOut(code, force))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val text = e.message ?: "Could not sign out"
+                if (code != null) _signOutStep.value = SignOutStep.Code(busy = false, error = text) else _messages.tryEmit(text)
+            } finally {
+                _busy.value = false
             }
         }
     }
 
-    fun dismissForceSignOut() { _forceSignOutText.value = null }
+    private suspend fun handle(result: SignOutResult) {
+        _signOutStep.value = when (result) {
+            SignOutResult.Done -> SignOutStep.None
+            SignOutResult.NeedsCode -> SignOutStep.Code(busy = false, error = null)
+            is SignOutResult.UnsentWork -> SignOutStep.Unsent(refusalText(deps.sync.status.first()))
+            is SignOutResult.WrongCode -> codeError("Wrong code. ${Fmt.plural(result.remaining, "try", "tries")} left.")
+            SignOutResult.Locked -> codeError("Too many wrong tries. Ask your manager for a new code.")
+            SignOutResult.NoCode -> codeError("This code is no longer valid. Ask your manager for a new one.")
+            SignOutResult.Offline -> codeError("No connection. Signing out needs a connection, try again when you have signal.")
+            is SignOutResult.Failed -> codeError(result.message)
+        }
+    }
+
+    private fun codeError(text: String) = SignOutStep.Code(busy = false, error = text)
+
+    fun dismissSignOut() {
+        enteredCode = null
+        _signOutStep.value = SignOutStep.None
+    }
 
     companion object {
+        const val SIGN_OUT_CODE_LENGTH = 6
+
         fun refusalText(st: SyncStatus): String {
             val what = when {
                 st.waitingOrders > 0 && st.waitingStores > 0 ->
@@ -164,7 +207,7 @@ fun SettingsScreen(vm: SettingsViewModel, nav: NavController) {
     val devices by vm.devices.collectAsState()
     val selected by vm.selected.collectAsState()
     val busy by vm.busy.collectAsState()
-    val forceText by vm.forceSignOutText.collectAsState()
+    val signOutStep by vm.signOutStep.collectAsState()
     val tracking by vm.tracking.collectAsState()
     val updateState by vm.update.collectAsState()
     val updateOffer by vm.updateOffer.collectAsState()
@@ -295,19 +338,57 @@ fun SettingsScreen(vm: SettingsViewModel, nav: NavController) {
         }
     }
 
-    forceText?.let { text ->
-        AlertDialog(
-            onDismissRequest = vm::dismissForceSignOut,
+    when (val step = signOutStep) {
+        SignOutStep.None -> {}
+        is SignOutStep.Code -> SignOutCodeDialog(step, onSubmit = vm::submitCode, onDismiss = vm::dismissSignOut)
+        is SignOutStep.Unsent -> AlertDialog(
+            onDismissRequest = vm::dismissSignOut,
             containerColor = Mb.Surface,
             title = { Text("Sign out?") },
-            text = { Text(text) },
+            text = { Text(step.text) },
             confirmButton = {
                 TextButton(onClick = vm::forceSignOut, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text("Sign out anyway", color = Mb.Danger)
                 }
             },
-            dismissButton = { TextButton(onClick = vm::dismissForceSignOut, modifier = Modifier.heightIn(min = 48.dp)) { Text("Stay signed in") } },
+            dismissButton = { TextButton(onClick = vm::dismissSignOut, modifier = Modifier.heightIn(min = 48.dp)) { Text("Stay signed in") } },
         )
     }
 }
 
+@Composable
+private fun SignOutCodeDialog(step: SignOutStep.Code, onSubmit: (String) -> Unit, onDismiss: () -> Unit) {
+    var code by remember { mutableStateOf("") }
+    val ready = code.length == SettingsViewModel.SIGN_OUT_CODE_LENGTH && !step.busy
+    AlertDialog(
+        onDismissRequest = { if (!step.busy) onDismiss() },
+        containerColor = Mb.Surface,
+        title = { Text("Sign-out code") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Call your manager for a sign-out code. Signing out needs a connection.")
+                MbField(
+                    code,
+                    { v -> code = v.filter { it.isDigit() }.take(SettingsViewModel.SIGN_OUT_CODE_LENGTH) },
+                    "6-digit code",
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword),
+                    isError = step.error != null,
+                    supportingText = step.error,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSubmit(code) }, enabled = ready, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(if (step.busy) "Signing out..." else "Sign out", color = if (ready) Mb.Danger else Mb.Muted)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !step.busy, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") } },
+    )
+}
+
+/** Which sign-out dialog is open. */
+sealed class SignOutStep {
+    object None : SignOutStep()
+    data class Code(val busy: Boolean, val error: String?) : SignOutStep()
+    data class Unsent(val text: String) : SignOutStep()
+}
