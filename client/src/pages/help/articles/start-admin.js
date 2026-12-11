@@ -51,7 +51,7 @@ export default [
       { type: 'list', items: [
         'Everything: Sales report, Items, Add item, Record sale, Orders, Stores, Trucks, Ecosystem Map and Admin.',
         'Only Managers can approve truck loads, top-ups and transfers, and close truck periods.',
-        'Only Managers can manage users, categories, units, pack types, shop name and the tracking schedule.',
+        'Only Managers can manage users, categories, units, pack types, shop name.',
         'Managers can take field orders in the Android app and sell from a truck.',
       ] },
       { type: 'h', text: 'Inventory staff' },
@@ -71,7 +71,7 @@ export default [
       { type: 'list', items: [
         '**My orders** on the web: a read-only list of the orders you took. You can cancel your own orders that are still pending.',
         'In the Marbingo Field Android app: take orders, manage your stores, and (if you are assigned to a truck) sell from the truck.',
-        'Your tablet shares its location during work hours so the Manager can see it on the Ecosystem Map.',
+        'Your tablet shares its location whenever you are signed in so the Manager can see it on the Ecosystem Map.',
       ] },
       { type: 'h', text: 'Quick table' },
       { type: 'list', items: [
@@ -257,12 +257,12 @@ export default [
   },
   {
     id: 'admin-shop-tracking',
-    title: 'Set the shop name, logo letters and work schedule',
+    title: 'Set the shop name and logo letters',
     app: 'web',
     category: 'Admin & account',
     roles: ['MANAGER'],
-    summary: 'Change what the sidebar shows as your shop name and logo, and set the hours field agents are tracked.',
-    keywords: ['shop name', 'logo', 'initials', 'branding', 'tracking', 'schedule', 'work hours', 'gps', 'location', 'ecosystem map'],
+    summary: 'Change what the sidebar shows as your shop name and logo, and see how agent tracking works.',
+    keywords: ['shop name', 'logo', 'initials', 'branding', 'tracking', 'signed in', 'gps', 'location', 'ecosystem map'],
     blocks: [
       { type: 'h', text: 'Shop name and logo letters' },
       { type: 'p', text: 'The shop name and the little logo square show on the sign-in page, the sidebar and the top bar on phones.' },
@@ -272,16 +272,10 @@ export default [
         'Under **Logo letters**, type up to 3 letters. If you leave it blank, the first letters of the shop name are used.',
         'Press **Save**. You will see "Saved."',
       ] },
-      { type: 'h', text: 'Tracking: the work schedule' },
-      { type: 'p', text: 'Field agents\' tablets share their location only during the work schedule you set here. The Manager sees those locations on the **Ecosystem Map**. Outside these hours, nothing is recorded.' },
-      { type: 'steps', items: [
-        'Open **Admin**, then the **Tracking** tab (**Work schedule**).',
-        'Tap the days that agents work: **Mon** to **Sun**. Highlighted days are on.',
-        'Set the **Start** and **End** times. Times are in Manila time.',
-        'Press **Save schedule**. You will see "Saved."',
-      ] },
-      { type: 'note', text: 'Location history is kept for 12 months and then removed automatically. Tablets pick up a new schedule the next time they sync.' },
-      { type: 'warn', text: 'Tell your agents when you change work hours. Tracking switches on and off by itself with the schedule, so locations outside the hours are not recorded.' },
+      { type: 'h', text: 'Tracking' },
+      { type: 'p', text: 'Field agents\' tablets share their location whenever the agent is signed in to the app, on any day and at any hour. There is no schedule to set. The **Tracking** tab in **Admin** only explains this. You see the locations on the **Ecosystem Map**. Tracking stops only when the agent signs out, which needs a sign-out code from a manager.' },
+      { type: 'note', text: 'Location history is kept for 12 months and then removed automatically.' },
+      { type: 'warn', text: 'Location is collected at all times while an agent is signed in, including evenings and rest days. Tell your agents, and use the data only for running the business.' },
       { type: 'faq', items: [
         { q: 'Who can open Admin?', a: 'Only Managers. Other roles do not see **Admin** in the sidebar.' },
         { q: 'I changed the shop name but the sidebar still shows the old one.', a: 'It should update right after you press **Save**. If not, refresh the page.' },

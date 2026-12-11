@@ -40,12 +40,12 @@ function openSession(last) {
   };
 }
 
-// The live status given the agent's last session event. During work hours a signed-out agent is 'signed_out',
+// The live status given the agent's last session event. At any hour a signed-out agent is 'signed_out',
 // even with points from the last 5 minutes (the final upload), unless a point came later than the grace: then
 // another session is still tracking and the base status stands.
-function liveStatus(base, last, lastPointAt, inHours) {
+function liveStatus(base, last, lastPointAt) {
   const session = openSession(last);
-  if (!session || !inHours) return { status: base, session };
+  if (!session) return { status: base, session };
   const p = lastPointAt === null || lastPointAt === undefined ? null : ms(lastPointAt);
   if (p !== null && p > session.signedOutAt.getTime() + GRACE_MS) return { status: base, session };
   return { status: 'signed_out', session };

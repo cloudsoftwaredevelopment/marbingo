@@ -2,7 +2,7 @@ const router = require('express').Router();
 const prisma = require('../db');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { fail, wrap } = require('../lib/http');
-const { readSchedule } = require('../lib/tracking');
+const { ALWAYS_SCHEDULE } = require('../lib/tracking');
 const { packInclude, shapeItem } = require('../lib/packs');
 const { orderInclude, shapeOrder, shapeCustomer } = require('../lib/orders');
 
@@ -31,8 +31,6 @@ router.get('/pull', requireRole('MANAGER', 'AGENT'), wrap(async (req, res) => {
     prisma.packType.findMany({ where: { active: true }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] }),
   ]);
 
-  const trackingSchedule = await readSchedule(prisma);
-
   // Truck agents (an AGENT assigned to an active truck) also get the truck's stock; everyone else null.
   // Always the full stock list (nonzero rows), never incremental: the tablet replaces its copy.
   let truck = null;
@@ -53,7 +51,7 @@ router.get('/pull', requireRole('MANAGER', 'AGENT'), wrap(async (req, res) => {
 
   res.json({
     serverTime,
-    trackingSchedule,
+    trackingSchedule: ALWAYS_SCHEDULE, // old apps (< 0.13) only: they track all day, every day
     trackingConsentAt: req.user.trackingConsentAt,
     truck,
     items: items.map(shapeItem).map((i) => ({

@@ -8,7 +8,7 @@ import ph.marbingo.field.tracking.TrackingState
 import ph.marbingo.field.ui.tracking.trackingSummary
 
 class TrackingSummaryTest {
-    // Wednesday 2026-12-02 10:00 in Manila: inside the default Mon–Sat 07:00–18:00 schedule.
+    // Wednesday 2026-12-02 10:00 in Manila (the hour no longer matters).
     private val now = java.time.Instant.parse("2026-12-02T02:00:00Z").toEpochMilli()
 
     private fun state(sentAgoMs: Long?, pending: Int = 0, error: String? = null) = TrackingState(

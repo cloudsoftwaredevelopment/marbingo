@@ -24,7 +24,7 @@ import ph.marbingo.field.data.db.AppDatabase
 import ph.marbingo.field.data.db.CustomerEntity
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** Store pins, work schedule and consent riding on the existing sync. */
+/** Store pins and consent riding on the existing sync. */
 @RunWith(RobolectricTestRunner::class)
 class TrackingSyncTest {
     private lateinit var server: MockWebServer
@@ -76,11 +76,11 @@ class TrackingSyncTest {
     private fun customer(uuid: String, serverId: Int?, dirty: Boolean, lat: Double? = null, src: String? = null) =
         CustomerEntity(uuid, serverId, "S", null, null, null, null, true, dirty, 1, lat = lat, lng = lat?.let { 122.0 }, locationAccuracy = lat?.let { 9.0 }, locationSource = src)
 
-    @Test fun pullStoresScheduleAndConsent() = runBlocking {
+    @Test fun pullStoresConsentAndIgnoresServerSchedule() = runBlocking {
         pullBody = pull(""","trackingSchedule":{"days":[1,2,3,4,5],"start":"08:00","end":"17:00"},"trackingConsentAt":"2026-10-20T01:00:00.000Z" """)
         assertTrue(engine.run() is SyncEngine.Outcome.Success)
         val m = db.trackingMeta().get()!!
-        assertEquals("1,2,3,4,5", m.scheduleDays); assertEquals("08:00", m.scheduleStart); assertEquals("17:00", m.scheduleEnd)
+        assertNull(m.scheduleDays) // the schedule column is no longer read or written
         assertEquals(java.time.Instant.parse("2026-10-20T01:00:00Z").toEpochMilli(), m.consentAt)
         assertTrue(m.consentSynced)
     }
@@ -98,6 +98,15 @@ class TrackingSyncTest {
         requests.clear()
         engine.run()
         assertFalse(requests.any { it.first == "POST /api/tracking/consent" }) // only once
+    }
+
+    @Test fun unsentReConsentIsNotOverwrittenByTheServersOlderOne() = runBlocking {
+        consentStatus = 503
+        db.trackingMeta().saveConsent(5_000L, false) // accepted the new notice offline
+        pullBody = pull(""","trackingConsentAt":"2026-10-20T01:00:00.000Z" """)
+        engine.run()
+        val m = db.trackingMeta().get()!!
+        assertEquals(5_000L, m.consentAt); assertFalse(m.consentSynced) // still queued for the next sync
     }
 
     @Test fun newStoreSendsItsPinInTheBatch() = runBlocking {

@@ -351,10 +351,11 @@ class SyncEngine(
             }
             // The truck picture is replaced wholesale; no truck block means this agent has no truck (clear it).
             db.truck().replaceTruck(resp.truck?.toMeta(), resp.truck?.stock.orEmpty().map { TruckStockEntity(it.itemId, it.qty) })
-            resp.trackingSchedule?.let { sch ->
-                if (sch.days.isNotEmpty()) db.trackingMeta().saveSchedule(sch.days.joinToString(","), sch.start, sch.end)
+            // An acceptance not yet sent wins over the server's older one (pushConsent retries it).
+            Iso.parse(resp.trackingConsentAt)?.let { at ->
+                val m = db.trackingMeta().get()
+                if (m?.consentAt == null || m.consentSynced) db.trackingMeta().saveConsent(at, true)
             }
-            Iso.parse(resp.trackingConsentAt)?.let { db.trackingMeta().saveConsent(it, true) }
             db.syncMeta().put(SyncMetaEntity(since = resp.serverTime, lastSyncedAt = t, lastError = null))
         }
     }

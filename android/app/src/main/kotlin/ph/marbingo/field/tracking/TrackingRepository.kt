@@ -1,5 +1,6 @@
 package ph.marbingo.field.tracking
 
+import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -13,16 +14,14 @@ import ph.marbingo.field.data.Iso
 import ph.marbingo.field.data.db.AppDatabase
 import ph.marbingo.field.data.db.TrackingMetaEntity
 
-/** The UI's view of work-hours location sharing. Everything reads the local DB, so it works offline. */
+/** The UI's view of location sharing while signed in. Everything reads the local DB, so it works offline. */
 interface TrackingRepository {
     val state: Flow<TrackingState>
     /** Records consent locally and tells the server (queued for the next sync when offline). */
     suspend fun giveConsent()
-    /** Re-reads the schedule from the server, then reschedules. Failures keep the stored schedule. */
-    suspend fun refreshSchedule()
     /** Re-reads the OS permissions; call when the app returns from a settings screen. */
     fun refreshPermissions()
-    /** Idempotent: starts or stops the service for this moment and sets the alarm for the next change. */
+    /** Idempotent: starts or stops the service and keeps the watchdog alarm while it should run. */
     suspend fun ensureScheduled()
 }
 
@@ -49,21 +48,25 @@ class TrackingRepositoryImpl(
     private val now: () -> Long = System::currentTimeMillis,
     private val ticker: Flow<Unit> = flow { while (true) { emit(Unit); delay(30_000) } },
     private val monitor: DeviceMonitor? = null,
+    private val notice: ConsentNoticeStore = InMemoryConsentNotice(CONSENT_NOTICE_VERSION),
 ) : TrackingRepository {
 
     private val permState = MutableStateFlow(permissions.snapshot())
+    private val noticeVersion = MutableStateFlow(notice.version)
+
+    /** Consent counts only for the current notice text, whatever timestamp the server holds. */
+    private fun consented(meta: TrackingMetaEntity?) = meta?.consentAt != null && noticeVersion.value >= CONSENT_NOTICE_VERSION
 
     override val state: Flow<TrackingState> = combine(
         db.trackingMeta().observe(),
         db.locationPoints().pendingCount(),
         permState,
         service.running,
-        ticker,
+        combine(ticker, noticeVersion) { _, v -> v },
     ) { meta, pending, perms, running, _ ->
         TrackingState(
-            schedule = meta.schedule(),
             now = now(),
-            consentGiven = meta?.consentAt != null,
+            consentGiven = consented(meta),
             permissions = perms,
             serviceRunning = running,
             pendingPoints = pending,
@@ -76,8 +79,11 @@ class TrackingRepositoryImpl(
     override fun refreshPermissions() { permState.value = permissions.snapshot() }
 
     override suspend fun giveConsent() {
-        val existing = db.trackingMeta().get()
-        if (existing?.consentAt == null) db.trackingMeta().saveConsent(now(), false)
+        // Every acceptance is new (the notice may have changed): record it unsynced so the sync engine retries it
+        // when offline. The server stores the latest acceptance time.
+        db.trackingMeta().saveConsent(now(), false)
+        notice.version = CONSENT_NOTICE_VERSION
+        noticeVersion.value = CONSENT_NOTICE_VERSION
         try {
             val resp = api.giveTrackingConsent()
             db.trackingMeta().saveConsent(Iso.parse(resp.trackingConsentAt) ?: db.trackingMeta().get()?.consentAt ?: now(), true)
@@ -89,43 +95,42 @@ class TrackingRepositoryImpl(
         refreshPermissions()
     }
 
-    override suspend fun refreshSchedule() {
-        try {
-            val dto = api.trackingSchedule()
-            val s = TrackingSchedule.from(dto)
-            if (s != null) db.trackingMeta().saveSchedule(s.toCsv(), dto.start, dto.end)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) { }
-        ensureScheduled()
-    }
-
     override suspend fun ensureScheduled() {
         refreshPermissions()
+        noticeVersion.value = notice.version
         if (tokens.accessToken.isNullOrBlank() && tokens.refreshToken.isNullOrBlank()) {
             alarms.scheduleAt(null)
             service.stop()
             return
         }
         val meta = db.trackingMeta().get()
-        val schedule = meta.schedule()
         val p = permState.value
-        val n = now()
-        val inHours = schedule.isInHours(n)
-        // On duty: log a revoked permission or GPS switched off even when the service can't run.
-        if (inHours && meta?.consentAt != null) monitor?.checkStates()
-        if (inHours && meta?.consentAt != null && p.fine && p.background) {
+        // Signed in with consent: log a revoked permission or GPS switched off even when the service can't run.
+        val consent = consented(meta)
+        if (consent) monitor?.checkStates()
+        val shouldRun = consent && p.fine && p.background
+        if (shouldRun) {
             service.start()?.let { db.trackingMeta().saveError(it) }
         } else {
             service.stop()
         }
-        // While on duty also wake every WATCHDOG_MS: an exact alarm may start the service again if the OS killed it.
-        val next = schedule.nextTransition(n)
-        alarms.scheduleAt(if (inHours && next != null) minOf(next, n + WATCHDOG_MS) else next)
+        // Tracking is always on while signed in: the watchdog alarm may start the service again if the OS killed it.
+        alarms.scheduleAt(if (shouldRun) now() + WATCHDOG_MS else null)
     }
 
     companion object { const val WATCHDOG_MS = 15L * 60 * 1000 }
 }
 
-internal fun TrackingMetaEntity?.schedule(): TrackingSchedule =
-    this?.let { TrackingSchedule.fromCsv(it.scheduleDays, it.scheduleStart, it.scheduleEnd) } ?: TrackingSchedule.DEFAULT
+/** Bump when the consent text changes; agents who accepted an older text must accept again. */
+const val CONSENT_NOTICE_VERSION = 2
+
+/** Which consent notice version the agent accepted on this tablet (local only, no Room column). */
+interface ConsentNoticeStore { var version: Int }
+class InMemoryConsentNotice(override var version: Int = 0) : ConsentNoticeStore
+
+class PrefsConsentNotice(context: Context) : ConsentNoticeStore {
+    private val prefs = context.applicationContext.getSharedPreferences("marbingo_prefs", Context.MODE_PRIVATE)
+    override var version: Int
+        get() = prefs.getInt("consent_notice_version", 0)
+        set(v) { prefs.edit().putInt("consent_notice_version", v).commit() }
+}

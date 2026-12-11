@@ -49,7 +49,7 @@ import ph.marbingo.field.R
 import ph.marbingo.field.data.db.LocationPointEntity
 
 /**
- * Foreground service (type location) that records a fix every ~5 s while inside work hours; each one is
+ * Foreground service (type location) that records a fix every ~5 s while an agent is signed in; each one is
  * uploaded as soon as it is recorded (see [UploadPump]).
  * It stops itself when hours end; the exact alarm in [TrackingAlarmReceiver] starts it again at the next start.
  */
@@ -98,11 +98,9 @@ class LocationTrackingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Load the schedule first: the notification text comes from it.
-        val schedule = runBlocking(Dispatchers.IO) { graph.db.trackingMeta().get().schedule() }
         ensureChannel()
         try {
-            val notification = buildNotification(schedule)
+            val notification = buildNotification()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
             } else startForeground(NOTIFICATION_ID, notification)
@@ -115,7 +113,7 @@ class LocationTrackingService : Service() {
         running.value = true
 
         val signedIn = !graph.tokenStore.accessToken.isNullOrBlank() || !graph.tokenStore.refreshToken.isNullOrBlank()
-        if (!signedIn || !schedule.isInHours(System.currentTimeMillis()) || !hasFineLocation()) {
+        if (!signedIn || !hasFineLocation()) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -174,14 +172,14 @@ class LocationTrackingService : Service() {
         try { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(networkCallback) } catch (_: Exception) { }
     }
 
-    /** Every 30 s: end of hours? heartbeat fix while standing still? points stuck in the outbox? */
+    /** Every 30 s: still signed in? heartbeat fix while standing still? points stuck in the outbox? */
     private suspend fun runLoop() {
         while (scope.isActive) {
             delay(LOOP_MS)
             val now = System.currentTimeMillis()
             val meta = graph.db.trackingMeta().get()
             val signedIn = !graph.tokenStore.accessToken.isNullOrBlank() || !graph.tokenStore.refreshToken.isNullOrBlank()
-            if (!signedIn || !meta.schedule().isInHours(now)) { stopSelf(); return }
+            if (!signedIn) { stopSelf(); return }
             monitor.onHeartbeat()
 
             // With a 5 m minimum distance a stationary agent produces no fixes; ask for one so the map doesn't show "signal lost" during a long visit.
@@ -258,14 +256,14 @@ class LocationTrackingService : Service() {
         if (nm.getNotificationChannel(CHANNEL_ID) == null) {
             nm.createNotificationChannel(
                 NotificationChannel(CHANNEL_ID, "Location sharing", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "Shown while the app shares this tablet's location during work hours."
+                    description = "Shown while the app shares this tablet's location while you are signed in."
                     setShowBadge(false)
                 },
             )
         }
     }
 
-    private fun buildNotification(schedule: TrackingSchedule): Notification {
+    private fun buildNotification(): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -273,7 +271,7 @@ class LocationTrackingService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_location)
             .setContentTitle("Marbingo Field")
-            .setContentText(notificationText(schedule))
+            .setContentText(NOTIFICATION_TEXT)
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -294,7 +292,7 @@ class LocationTrackingService : Service() {
         private const val LOOP_MS = 30_000L
         private const val HEARTBEAT_MS = 60_000L
 
-        fun notificationText(schedule: TrackingSchedule) = "Sharing location during work hours (${schedule.hoursLabel()})"
+        const val NOTIFICATION_TEXT = "Sharing location while you are signed in"
 
         internal val running = MutableStateFlow(false)
         val isRunning: StateFlow<Boolean> get() = running

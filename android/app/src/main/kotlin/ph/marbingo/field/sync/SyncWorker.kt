@@ -13,7 +13,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         val graph = MarbingoApp.graph(applicationContext)
         return when (graph.syncEngine.run()) {
             is SyncEngine.Outcome.Success -> {
-                // The pull may have brought a new work schedule: re-plan the alarms (and stop/start the service).
+                // The pull may have changed consent or permissions: re-check the service.
                 try { graph.tracking.ensureScheduled() } catch (_: Exception) { }
                 // Look for a newer app build too; a failure here must never fail the sync.
                 try { graph.update.check() } catch (_: Exception) { }

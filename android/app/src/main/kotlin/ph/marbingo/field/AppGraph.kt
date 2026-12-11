@@ -37,11 +37,12 @@ class AppGraph(context: Context) {
     internal val uploader: LocationUploader by lazy { LocationUploader(api, db) }
     internal val monitor: DeviceMonitor by lazy { DeviceMonitor(db, AndroidDeviceProbe(appContext), PrefsMonitorStore(appContext)) }
 
+    internal val consentNotice: ConsentNoticeStore by lazy { PrefsConsentNotice(appContext) }
     val tracking: TrackingRepository by lazy {
         TrackingRepositoryImpl(
             db, api, tokenStore,
             AndroidPermissionChecker(appContext), AndroidServiceController(appContext), AndroidAlarmScheduler(appContext),
-            monitor = monitor,
+            monitor = monitor, notice = consentNotice,
         )
     }
     val locator: DeviceLocator by lazy { FusedDeviceLocator(appContext) }
@@ -50,7 +51,7 @@ class AppGraph(context: Context) {
         override suspend fun afterSignIn() { monitor.reset(); tracking.ensureScheduled() }
         override suspend fun beforeSignOut() { uploader.uploadPending() } // best effort: the outbox is wiped next
         override suspend fun afterSignOut() { monitor.reset(); tracking.ensureScheduled() } // no session: stops the service, cancels the alarm
-        override suspend fun onDataCleared() { PhotoFiles.clear(appContext.filesDir) }
+        override suspend fun onDataCleared() { PhotoFiles.clear(appContext.filesDir); consentNotice.version = 0 } // next agent accepts the notice themselves
     }
 
     internal val identity: InstallIdentity by lazy { AndroidInstallIdentity(appContext) }

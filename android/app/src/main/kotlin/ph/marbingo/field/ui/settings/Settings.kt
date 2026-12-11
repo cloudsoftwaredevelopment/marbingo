@@ -289,10 +289,10 @@ fun SettingsScreen(vm: SettingsViewModel, nav: NavController) {
             tracking?.let { t ->
                 TrackingStatusCard(t, onClick = { nav.navigate(Routes.trackingSetup()) })
                 Text(
-                    "Shared only during work hours (${t.schedule.fullLabel()}). Tap to review permissions.",
+                    "Shared while you are signed in, at any time. Tap to review permissions.",
                     style = MaterialTheme.typography.bodySmall, color = Mb.Muted,
                 )
-                t.lastError?.takeIf { t.inHoursNow }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Mb.Danger) }
+                t.lastError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Mb.Danger) }
             }
 
             ScreenTitle("Sync status")

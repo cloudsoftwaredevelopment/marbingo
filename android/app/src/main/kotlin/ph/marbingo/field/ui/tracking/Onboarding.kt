@@ -37,7 +37,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import ph.marbingo.field.tracking.TrackingSchedule
 import ph.marbingo.field.tracking.TrackingState
 import ph.marbingo.field.ui.*
 import ph.marbingo.field.ui.theme.Mb
@@ -61,7 +60,6 @@ data class StepUi(
 )
 
 data class OnboardingUi(
-    val schedule: TrackingSchedule,
     val steps: List<StepUi>,
     val canContinue: Boolean,
     /** The step the agent should do next, or null when everything is done. */
@@ -93,7 +91,7 @@ class OnboardingViewModel(
         }
     }
 
-    /** Re-read permissions (after a dialog or the settings app) and start sharing right away when it is on-duty time. */
+    /** Re-read permissions (after a dialog or the settings app) and start sharing right away. */
     fun refresh() {
         viewModelScope.launch {
             try { deps.tracking.ensureScheduled() } catch (e: CancellationException) { throw e } catch (_: Exception) { }
@@ -119,7 +117,6 @@ class OnboardingViewModel(
             val requiredDone = steps.filter { it.required }.all { it.done }
             val brand = manufacturer.lowercase()
             return OnboardingUi(
-                schedule = state.schedule,
                 steps = steps,
                 canContinue = requiredDone,
                 current = steps.firstOrNull { !it.done }?.step,
@@ -131,11 +128,14 @@ class OnboardingViewModel(
             )
         }
 
-        fun noticeText(s: TrackingSchedule) =
-            "While you're on duty (${s.fullLabel()}) this tablet shares its location with the shop so managers can see store visits and routes. " +
-                "It also records when the tablet is switched off or restarted, when this app is stopped, and when mobile data, " +
+        const val NOTICE_TEXT =
+            "While you are signed in to this app, this tablet shares its location with the shop at all times: during work, " +
+                "after hours and on rest days, including when you take the tablet home. " +
+                "It is used only for running the business: store visits, safety and support. " +
+                "Location tracking stops only when you sign out, and signing out needs a sign-out code from your manager. " +
+                "The app also records when the tablet is switched off or restarted, when this app is stopped, and when mobile data, " +
                 "airplane mode, GPS or fake-location apps are turned on or off. " +
-                "Location and device status are not collected outside these hours. History is kept for 12 months."
+                "This is collected and kept under the Data Privacy Act (RA 10173). History is kept for 12 months."
     }
 }
 
@@ -180,7 +180,7 @@ fun TrackingSetupScreen(vm: OnboardingViewModel, nav: NavController, forced: Boo
                 StepCard(s, isCurrent = ui.current == s.step) {
                     when (s.step) {
                         SetupStep.CONSENT -> {
-                            Text(OnboardingViewModel.noticeText(ui.schedule), style = MaterialTheme.typography.bodyMedium)
+                            Text(OnboardingViewModel.NOTICE_TEXT, style = MaterialTheme.typography.bodyMedium)
                             if (!s.done) {
                                 Spacer(Modifier.height(10.dp))
                                 PrimaryButton("I understand", vm::giveConsent, Modifier.fillMaxWidth())
@@ -223,7 +223,7 @@ fun TrackingSetupScreen(vm: OnboardingViewModel, nav: NavController, forced: Boo
                         }
                         SetupStep.NOTIFICATIONS -> {
                             Text(
-                                "Android shows a small \"Sharing location\" notice while you're on duty. Allow notifications so it can appear. Recommended.",
+                                "Android shows a small \"Sharing location\" notice while you are signed in. Allow notifications so it can appear. Recommended.",
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             if (!s.done) {
@@ -339,7 +339,7 @@ internal fun openAutoStartSettings(context: Context, candidates: List<ComponentR
 }
 
 /** True when some settings screen opened. False means none could (no dead end: the screen then lets the agent continue). */
-@SuppressLint("BatteryLife") // a sideloaded business app whose whole job is to keep sharing location while on duty
+@SuppressLint("BatteryLife") // a sideloaded business app whose whole job is to keep sharing location while signed in
 internal fun requestIgnoreBatteryOptimizations(context: Context): Boolean {
     fun tryStart(i: Intent): Boolean = try { context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (_: Exception) { false }
     return tryStart(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))) ||

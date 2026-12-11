@@ -116,7 +116,7 @@ data class OrderWithLines(
     @Relation(parentColumn = "clientUuid", entityColumn = "orderClientUuid") val lines: List<OrderLineEntity>,
 )
 
-/** GPS fixes recorded during work hours, waiting to be uploaded (docs/tracking-api.md). recordedAt is UNIQUE so a replayed fix is ignored. */
+/** GPS fixes recorded while signed in, waiting to be uploaded (docs/tracking-api.md). recordedAt is UNIQUE so a replayed fix is ignored. */
 @Entity(
     tableName = "location_points",
     indices = [Index(value = ["recordedAt"], unique = true), Index("uploaded")],
