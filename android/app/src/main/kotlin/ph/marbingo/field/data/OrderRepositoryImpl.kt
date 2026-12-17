@@ -42,8 +42,13 @@ class OrderRepositoryImpl(
     override suspend fun anyOrder(clientUuid: String): Order? =
         db.orders().observe(clientUuid).first()?.toModel() ?: db.storeOrders().get(clientUuid)?.toModel()
 
-    override suspend fun place(storeClientUuid: String, lines: List<CartLine>, notes: String?, visitClientUuid: String?): String {
+    override suspend fun place(
+        storeClientUuid: String, lines: List<CartLine>, notes: String?, visitClientUuid: String?,
+        discountRequested: Int?, termsRequested: Int?,
+    ): String {
         if (lines.isEmpty()) throw UserFacingException("Add at least one item.")
+        if (discountRequested != null && discountRequested !in OrderTerms.DISCOUNTS) throw UserFacingException("Discount must be 5, 10 or 20%.")
+        if (termsRequested != null && termsRequested !in OrderTerms.TERMS) throw UserFacingException("Payment terms must be 30 or 60 days.")
         if (lines.any { it.qty < 1 }) throw UserFacingException("Quantities must be at least 1.")
         val store = db.customers().get(storeClientUuid) ?: throw UserFacingException("Choose a store first.")
         val uuid = UUID.randomUUID().toString()
@@ -59,13 +64,18 @@ class OrderRepositoryImpl(
                 qty = qty, unitPrice = item.sellingPrice, lineTotal = priced.total, deliveredQty = null,
                 breakdown = PartsJson.encode(priced.parts))
         }
+        val subtotal = rows.sumOf { it.lineTotal }
+        val asked = discountRequested != null || termsRequested != null
         val order = OrderEntity(
             clientUuid = uuid, serverId = null, customerClientUuid = store.clientUuid, storeName = store.name,
             status = OrderStatus.PENDING.name, syncState = SyncState.QUEUED.name, syncError = null, attempts = 0,
-            orderedAt = t, total = rows.sumOf { it.lineTotal }, notes = notes?.trim()?.ifEmpty { null },
+            // Full price until a manager approves (a manager's own request is approved by the server on sync).
+            orderedAt = t, total = subtotal, notes = notes?.trim()?.ifEmpty { null },
             deliveredAt = null, cancelledReason = null,
             agentName = user?.let { "${it.firstName} ${it.lastName}".trim() }, updatedAt = t,
             visitClientUuid = visitClientUuid,
+            subtotal = subtotal, discountRequested = discountRequested, termsRequested = termsRequested,
+            approval = if (asked) Approval.PENDING.name else Approval.NONE.name,
         )
         db.withTransaction { db.orders().replace(order, rows) }
         trigger.syncNow()

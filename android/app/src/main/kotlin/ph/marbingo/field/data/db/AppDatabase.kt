@@ -20,7 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DeviceEventEntity::class, VisitEntity::class, VisitPhotoEntity::class,
         StoreOrderEntity::class, StoreOrderLineEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -44,7 +44,7 @@ abstract class AppDatabase : RoomDatabase() {
 }
 
 /** Every migration, oldest first (the app and MigrationTest use the same list). */
-val ALL_MIGRATIONS: Array<Migration> get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+val ALL_MIGRATIONS: Array<Migration> get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
 
 /** v1 -> v2: store pin columns on customers, the GPS outbox and the tracking meta row. Pure additions: nothing is dropped. */
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -178,5 +178,26 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_store_order_lines_orderClientUuid` ON `store_order_lines` (`orderClientUuid`)")
         db.execSQL("UPDATE `sync_meta` SET `since` = NULL")
+    }
+}
+
+/**
+ * v7 -> v8 (0.15 discounts / payment terms): new columns on `orders` only. Pure additions; queued orders keep
+ * working (nothing asked, subtotal = total). Truck sales and store history are unchanged.
+ */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        listOf(
+            "`subtotal` INTEGER NOT NULL DEFAULT 0",
+            "`discountRequested` INTEGER",
+            "`termsRequested` INTEGER",
+            "`discountPct` INTEGER",
+            "`discount` INTEGER NOT NULL DEFAULT 0",
+            "`termsDays` INTEGER",
+            "`approval` TEXT NOT NULL DEFAULT 'NONE'",
+            "`approvalNote` TEXT",
+            "`invoiceJson` TEXT",
+        ).forEach { db.execSQL("ALTER TABLE `orders` ADD COLUMN $it") }
+        db.execSQL("UPDATE `orders` SET `subtotal` = `total`")
     }
 }

@@ -21,6 +21,12 @@ import ph.marbingo.field.ui.preview.FakeDeps
 import ph.marbingo.field.ui.preview.FakeTruck
 import ph.marbingo.field.data.TruckInfo
 import ph.marbingo.field.data.TruckStockLine
+import ph.marbingo.field.data.Approval
+import ph.marbingo.field.data.Invoice
+import ph.marbingo.field.data.Order
+import ph.marbingo.field.data.OrderLine
+import ph.marbingo.field.data.OrderStatus
+import ph.marbingo.field.data.SyncState
 import ph.marbingo.field.ui.preview.FakeTracking
 import ph.marbingo.field.ui.theme.MarbingoTheme
 import ph.marbingo.field.ui.tracking.OnboardingViewModel
@@ -310,6 +316,70 @@ class ScreenshotTest {
             listOf(TruckStockLine(1, "Jasmine rice", "kg", 400, 380), TruckStockLine(2, "Cooking oil 1L", "btl", 12, 12), TruckStockLine(4, "Instant noodles", "pc", 120, 120), TruckStockLine(3, "Sugar 1kg", "pack", -2, -2)),
         ),
     )
+
+    /** 0.15: ask for a discount / terms on Review, and how a waiting, approved, declined and delivered-on-terms order looks. */
+    @Test fun discountTermsUi() {
+        assumeTrue(dir != null)
+        val deps = FakeDeps()
+        val now = System.currentTimeMillis()
+        val rice = OrderLine(1, "Jasmine rice", "kg", 53, 6200, 308600, null,
+            listOf(ph.marbingo.core.model.PricePartDto(5, "Sack", 50, 1, 290000, 290000), ph.marbingo.core.model.PricePartDto(null, null, 1, 3, 6200, 18600)))
+        val oil = OrderLine(2, "Cooking oil 1L", "btl", 4, 10500, 42000, null)
+        fun o(id: Int, store: String, approval: Approval, dr: Int?, tr: Int?, pct: Int?, days: Int?, note: String? = null,
+              status: OrderStatus = OrderStatus.PENDING, invoice: Invoice? = null): Order {
+            val sub = 350600L
+            val disc = pct?.let { ph.marbingo.core.pricing.Pricing.discountAmount(sub, it) } ?: 0
+            return Order("o-$id", id, "store-1", store, "Ramon Dela Cruz", now - id * 3_600_000L, status, SyncState.SYNCED, null, null,
+                sub - disc, listOf(rice, oil), if (status == OrderStatus.DELIVERED) now - 1_800_000 else null, null,
+                subtotal = sub, discountRequested = dr, termsRequested = tr, discountPct = pct, discount = disc, termsDays = days,
+                approval = approval, approvalNote = note, invoice = invoice)
+        }
+        deps.orders.all.value = listOf(
+            o(61, "Aling Nena Sari-Sari", Approval.PENDING, 10, 30, null, null),
+            o(62, "Mang Jose Store", Approval.APPROVED, 20, 60, 10, 30, note = "10% max for this store"),
+            o(63, "Lolit's Mini Mart", Approval.DECLINED, 5, null, null, null, note = "Store still owes from November"),
+            o(64, "Bantayan Grocery", Approval.APPROVED, 10, 30, 10, 30, status = OrderStatus.DELIVERED,
+                invoice = Invoice(350600, 10, 35060, 315540, 30, "2027-01-16", "partial", 100000, 215540, 0)),
+        )
+        rule.setContent { FieldApp(depsOverride = deps) }
+
+        rule.onAllNodesWithText("New order").onFirst().performClick()
+        rule.onNodeWithText("Aling Nena Sari-Sari").performClick()
+        addPhoto(deps, android.graphics.Color.rgb(47, 111, 143))
+        rule.onNodeWithText("Continue to items").performClick()
+        rule.onAllNodesWithText("Jasmine rice").onFirst().performClick()
+        rule.onAllNodes(hasSetTextAction())[1].performTextReplacement("53")
+        rule.onNodeWithText("Review order").performClick()
+        rule.onNodeWithText("10%").performScrollTo().performClick()
+        rule.onNodeWithText("30 days").performScrollTo().performClick()
+        rule.onNodeWithText("Needs a manager's approval. Until then the store pays the full price on delivery.").assertExists()
+        shot("55-review-discount-terms")
+        rule.onNodeWithText("Save order").performClick()
+        rule.onNodeWithText("Asked: 10% off, 30 days (waiting for approval)").assertExists()
+        shot("56-slip-waiting-for-approval")
+        assertEquals(10 to 30, deps.orders.lastAsked)
+
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onAllNodesWithText("Orders").onFirst().performClick()
+        shot("57-orders-approval-chips")
+        rule.onNodeWithText("#61").performClick()
+        rule.onNodeWithText("Discount and payment").performScrollTo()
+        shot("58-order-waiting")
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithText("#62").performClick()
+        rule.onNodeWithText("Discount and payment").performScrollTo()
+        shot("59-order-approved-lowered")
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithText("#63").performClick()
+        rule.onNodeWithText("Discount and payment").performScrollTo()
+        shot("60-order-declined")
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithText("#64").performClick()
+        rule.onNodeWithText("Discount and payment").performScrollTo()
+        shot("61-order-delivered-on-terms")
+        rule.onNodeWithText("View slip").performScrollTo().performClick()
+        shot("62-slip-approved-discount")
+    }
 
     @Test fun truckHomeCard() {
         assumeTrue(dir != null)

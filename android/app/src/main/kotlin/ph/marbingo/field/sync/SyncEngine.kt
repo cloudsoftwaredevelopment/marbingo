@@ -201,6 +201,8 @@ class SyncEngine(
                 notes = o.order.notes,
                 cancelReason = if (o.order.status.equals(OrderStatus.CANCELLED.name, ignoreCase = true)) o.order.cancelledReason ?: "Cancelled by agent" else null,
                 visitClientUuid = o.order.visitClientUuid,
+                discountRequested = o.order.discountRequested,
+                termsRequested = o.order.termsRequested,
                 lines = o.lines.sortedBy { it.id }.map { OrderLineInput(it.itemId, it.qty) },
             )
             sendable += o

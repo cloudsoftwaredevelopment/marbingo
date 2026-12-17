@@ -78,8 +78,14 @@ interface OrderRepository {
     fun observe(clientUuid: String): Flow<Order?>
     /** An order of this agent or another agent's store-history order (for "Repeat last order"). */
     suspend fun anyOrder(clientUuid: String): Order?
-    /** Prices each line with the cheapest pack mix (Pricing.priceQty), saves locally as QUEUED, schedules a sync, returns clientUuid. */
-    suspend fun place(storeClientUuid: String, lines: List<CartLine>, notes: String?, visitClientUuid: String? = null): String
+    /**
+     * Prices each line with the cheapest pack mix (Pricing.priceQty), saves locally as QUEUED, schedules a sync, returns clientUuid.
+     * [discountRequested] (5|10|20) and [termsRequested] (30|60) are asked of a manager; the store pays full price until approved.
+     */
+    suspend fun place(
+        storeClientUuid: String, lines: List<CartLine>, notes: String?, visitClientUuid: String? = null,
+        discountRequested: Int? = null, termsRequested: Int? = null,
+    ): String
     /** Cancels a pending order (online if synced; a queued order is just removed). */
     suspend fun cancel(clientUuid: String, reason: String)
 }

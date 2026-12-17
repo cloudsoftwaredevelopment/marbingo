@@ -12,7 +12,8 @@ class PricingVectorsTest {
     data class VExpect(val total: Long, val parts: List<PricePartDto>)
     data class VUpsell(val addQty: Int, val total: Long, val saving: Long)
     data class VCase(val name: String, val qty: Double, val retail: Long, val packs: List<VPack>, val expect: VExpect, val upsell: VUpsell?)
-    data class VFile(val version: Int, val cases: List<VCase>)
+    data class VDiscount(val subtotal: Long, val pct: Int, val discount: Long, val total: Long)
+    data class VFile(val version: Int, val cases: List<VCase>, val discounts: List<VDiscount> = emptyList())
 
     private val file: VFile by lazy {
         val text = java.io.File(System.getProperty("pricing.vectors")).readText()
@@ -30,6 +31,14 @@ class PricingVectorsTest {
             val u = Pricing.suggestUpsell(qty, c.retail, packs)
             if (c.upsell == null) assertNull("${c.name}: upsell", u)
             else assertEquals("${c.name}: upsell", Upsell(c.upsell.addQty, c.upsell.total, c.upsell.saving), u)
+        }
+    }
+
+    @Test fun discountVectors() {
+        assertTrue(file.discounts.size >= 10)
+        for (d in file.discounts) {
+            assertEquals("${d.pct}% of ${d.subtotal}", d.discount, Pricing.discountAmount(d.subtotal, d.pct))
+            assertEquals("${d.pct}% of ${d.subtotal}: total", d.total, d.subtotal - Pricing.discountAmount(d.subtotal, d.pct))
         }
     }
 

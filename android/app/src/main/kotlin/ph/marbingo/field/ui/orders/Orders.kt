@@ -167,11 +167,19 @@ fun OrderDetailScreen(vm: OrderDetailViewModel, nav: NavController) {
                         }
                     }
                     HorizontalDivider(Modifier.padding(vertical = 10.dp), color = Mb.Line)
+                    // Delivered: the invoice (what was delivered, after any discount); otherwise the order.
+                    val inv = o.invoice?.takeIf { delivered }
+                    val discount = inv?.discount ?: o.discount
+                    if (discount > 0) {
+                        MoneyRow("Subtotal", Fmt.money(inv?.subtotal ?: o.subtotal))
+                        MoneyRow((inv?.discountPct ?: o.discountPct)?.let { "Discount $it%" } ?: "Discount", "−" + Fmt.money(discount))
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Total", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        Text(Fmt.money(o.total), style = MbType.bigNumber)
+                        Text(Fmt.money(inv?.total ?: o.total), style = MbType.bigNumber)
                     }
                 }
+                TermsCard(o)
                 if (!o.notes.isNullOrBlank()) {
                     MbCard(Modifier.fillMaxWidth()) {
                         Text("Notes", style = MaterialTheme.typography.bodySmall, color = Mb.Muted)
@@ -234,5 +242,42 @@ fun OrderDetailScreen(vm: OrderDetailViewModel, nav: NavController) {
             },
             dismissButton = { TextButton(onClick = { askCancel = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Keep order") } },
         )
+    }
+}
+
+@Composable
+private fun MoneyRow(label: String, value: String) {
+    Row(Modifier.padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Mb.Muted)
+        Text(value, style = MbType.mono, color = Mb.Muted)
+    }
+}
+
+/** Discount / payment terms asked and decided (0.15), and the invoice's due date and balance once delivered. */
+@Composable
+private fun TermsCard(o: Order) {
+    val decision = TermsText.decision(o)
+    val invoiceLine = o.invoice?.let { TermsText.invoiceLine(it) }
+    if (decision == null && invoiceLine == null) return
+    MbCard(Modifier.fillMaxWidth()) {
+        Text("Discount and payment", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(6.dp))
+        Text("Payment: " + TermsText.payment(o.invoice?.termsDays ?: o.termsDays), style = MaterialTheme.typography.bodyMedium)
+        decision?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = when (o.approval) {
+                Approval.PENDING -> Mb.Warn
+                Approval.DECLINED -> Mb.Danger
+                else -> Mb.Ink
+            })
+        }
+        o.approvalNote?.takeIf { it.isNotBlank() }?.let { Text("Manager's note: $it", style = MaterialTheme.typography.bodyMedium, color = Mb.Muted) }
+        invoiceLine?.let {
+            Spacer(Modifier.height(4.dp))
+            Text(it, style = MaterialTheme.typography.titleSmall, color = when (o.invoice?.status) {
+                "paid" -> Mb.Accent
+                "overdue" -> Mb.Danger
+                else -> Mb.Warn
+            })
+        }
     }
 }

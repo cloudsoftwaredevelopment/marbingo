@@ -119,8 +119,20 @@ fun orderTimeline(o: Order): List<TimelineStep> = buildList {
         SyncState.QUEUED -> add(TimelineStep("Waiting to sync", "Saved on this tablet", false, Tone.Warn))
         SyncState.ERROR -> add(TimelineStep("Sync failed", o.syncError, false, Tone.Danger))
     }
+    when (o.approval) {
+        Approval.NONE -> Unit
+        Approval.PENDING -> add(TimelineStep("Manager approval", "Asked: ${TermsText.asked(o)}", false, if (o.status == OrderStatus.PENDING) Tone.Warn else Tone.Neutral))
+        Approval.APPROVED -> add(TimelineStep("Approved by a manager", TermsText.granted(o), true, Tone.Good))
+        Approval.DECLINED -> add(TimelineStep("Request declined", "Full price, on delivery", true, Tone.Danger))
+    }
     when (o.status) {
-        OrderStatus.DELIVERED -> add(TimelineStep("Delivered", o.deliveredAt?.let { Fmt.dateTime(it) }, true))
+        OrderStatus.DELIVERED -> {
+            add(TimelineStep("Delivered", o.deliveredAt?.let { Fmt.dateTime(it) }, true))
+            o.invoice?.let { inv -> TermsText.invoiceLine(inv)?.let { line ->
+                add(TimelineStep(if (inv.status == "paid") "Paid" else "Payment", line, inv.status == "paid",
+                    when (inv.status) { "paid" -> Tone.Good; "overdue" -> Tone.Danger; else -> Tone.Warn }))
+            } }
+        }
         OrderStatus.CANCELLED -> add(TimelineStep("Cancelled", o.cancelledReason, true, Tone.Danger))
         OrderStatus.PENDING -> add(TimelineStep("Awaiting delivery", null, false, Tone.Neutral))
     }

@@ -50,6 +50,11 @@ class PrinterRepositoryImpl(private val context: Context, private val customers:
             lines = order.lines.map { ReceiptLineItem(it.name, it.qty, it.unit, it.unitPrice, it.lineTotal, it.breakdown.orEmpty()) },
             total = order.total,
             notes = order.notes,
+            subtotal = order.subtotal,
+            discount = order.discount,
+            discountPct = order.discountPct,
+            payment = OrderTerms.slipPayment(order),
+            termsNote = OrderTerms.slipNote(order),
         )
         send(data.toEscPos())
     }

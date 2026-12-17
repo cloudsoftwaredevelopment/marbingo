@@ -6,6 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import ph.marbingo.core.pricing.Pricing
 import ph.marbingo.field.data.*
 import ph.marbingo.field.ui.Fmt
 import ph.marbingo.field.ui.UiDeps
@@ -37,7 +38,13 @@ data class NewOrderState(
     val savedUuid: String? = null,
     /** Photos of the current store visit. */
     val photoCount: Int = 0,
+    /** Orders only (0.15): discount (5|10|20) and payment terms (30|60) to ask a manager for; null = none. */
+    val discountRequested: Int? = null,
+    val termsRequested: Int? = null,
 ) {
+    val asked: Boolean get() = discountRequested != null || termsRequested != null
+    /** The discount if a manager approves it as asked (the store pays [total] until then). */
+    val discountIfApproved: Long get() = Pricing.discountAmount(total, discountRequested ?: 0)
     /** A store was picked but its visit has no photo yet: the order can't go on. */
     val needsPhotos: Boolean get() = store != null && photoCount == 0
     val total: Long get() = cart.sumOf { it.total }
@@ -210,6 +217,18 @@ class NewOrderViewModel(private val deps: UiDeps, private val mode: OrderMode = 
 
     fun setNotes(n: String) = _state.update { it.copy(notes = n) }
 
+    /** Orders only: ask a manager for a discount (5, 10 or 20 %), or null for none. */
+    fun setDiscount(pct: Int?) {
+        if (mode == OrderMode.TRUCK_SALE || (pct != null && pct !in OrderTerms.DISCOUNTS)) return
+        _state.update { it.copy(discountRequested = pct) }
+    }
+
+    /** Orders only: ask a manager for 30 or 60 days to pay, or null to pay on delivery. */
+    fun setTerms(days: Int?) {
+        if (mode == OrderMode.TRUCK_SALE || (days != null && days !in OrderTerms.TERMS)) return
+        _state.update { it.copy(termsRequested = days) }
+    }
+
     fun onScanned(code: String) {
         val c = code.trim()
         if (c.isEmpty()) return
@@ -232,7 +251,7 @@ class NewOrderViewModel(private val deps: UiDeps, private val mode: OrderMode = 
         _state.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
             try {
-                val id = deps.orders.place(store.clientUuid, s.cart, s.notes.trim().ifEmpty { null }, visit.uuid)
+                val id = deps.orders.place(store.clientUuid, s.cart, s.notes.trim().ifEmpty { null }, visit.uuid, s.discountRequested, s.termsRequested)
                 _state.update { it.copy(saving = false, savedUuid = id) }
             } catch (e: CancellationException) {
                 throw e

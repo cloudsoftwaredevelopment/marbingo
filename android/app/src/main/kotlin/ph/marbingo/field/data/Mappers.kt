@@ -1,10 +1,12 @@
 package ph.marbingo.field.data
 
 import ph.marbingo.core.model.CustomerDto
+import ph.marbingo.core.model.InvoiceDto
 import ph.marbingo.core.model.ItemDto
 import ph.marbingo.core.model.OrderDto
 import ph.marbingo.core.model.StoreOrderDto
 import ph.marbingo.core.model.TruckDto
+import ph.marbingo.core.net.ApiClient
 import ph.marbingo.core.pricing.PartsJson
 import ph.marbingo.field.data.db.*
 import java.time.Instant
@@ -63,7 +65,25 @@ internal fun OrderWithLines.toModel() = Order(
         PartsJson.decode(it.breakdown), PartsJson.decode(it.deliveredBreakdown)) },
     deliveredAt = order.deliveredAt,
     cancelledReason = order.cancelledReason,
+    subtotal = order.subtotal,
+    discountRequested = order.discountRequested,
+    termsRequested = order.termsRequested,
+    discountPct = order.discountPct,
+    discount = order.discount,
+    termsDays = order.termsDays,
+    approval = enumOr(order.approval, Approval.NONE),
+    approvalNote = order.approvalNote,
+    invoice = InvoiceJson.decode(order.invoiceJson),
 )
+
+/** The server's invoice of a delivered order, kept as JSON in one column (orders.invoiceJson). */
+internal object InvoiceJson {
+    private val adapter by lazy { ApiClient.moshi.adapter(InvoiceDto::class.java) }
+    fun encode(i: InvoiceDto?): String? = i?.let { adapter.toJson(it) }
+    fun decode(s: String?): Invoice? = s?.let { runCatching { adapter.fromJson(it) }.getOrNull() }?.let {
+        Invoice(it.subtotal, it.discountPct, it.discount, it.total, it.termsDays, it.dueOn, it.status, it.paid, it.balance, it.daysOverdue)
+    }
+}
 
 /** Server copy of an order -> local rows (always SYNCED). */
 internal fun OrderDto.toEntities(existing: OrderEntity?, now: Long): Pair<OrderEntity, List<OrderLineEntity>> {
@@ -85,6 +105,16 @@ internal fun OrderDto.toEntities(existing: OrderEntity?, now: Long): Pair<OrderE
         agentName = agentName,
         updatedAt = Iso.parse(updatedAt) ?: now,
         visitClientUuid = visitClientUuid ?: existing?.visitClientUuid,
+        // An older server echoes none of these: keep what the tablet asked for rather than wiping it.
+        subtotal = subtotal ?: existing?.subtotal ?: total,
+        discountRequested = if (approval != null) discountRequested else existing?.discountRequested,
+        termsRequested = if (approval != null) termsRequested else existing?.termsRequested,
+        discountPct = discountPct,
+        discount = discount,
+        termsDays = termsDays,
+        approval = approval?.uppercase() ?: existing?.approval ?: Approval.NONE.name,
+        approvalNote = approvalNote,
+        invoiceJson = InvoiceJson.encode(invoice),
     )
     val rows = lines.map { OrderLineEntity(orderClientUuid = clientUuid, itemId = it.itemId, name = it.name, unit = it.unit,
         qty = it.qty, unitPrice = it.unitPrice, lineTotal = it.lineTotal, deliveredQty = it.deliveredQty,

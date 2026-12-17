@@ -28,6 +28,15 @@ data class ReceiptData(
     val title: String = "ORDER SLIP",
     /** Label of the [ref] row ("Order: #12", "Receipt: S-3F9A"). */
     val refLabel: String = "Order",
+    /** 0.15: list-price total before [discount]; printed only when there is a discount. */
+    val subtotal: Long? = null,
+    /** Discount taken off ([discountPct] %), 0 for none. */
+    val discount: Long = 0,
+    val discountPct: Int? = null,
+    /** Payment row: "On delivery", "30 days", "30 days · due Jan 16, 2027". Null = not printed (truck receipts). */
+    val payment: String? = null,
+    /** Extra line under the total, e.g. "Asked: 10% off, 30 days (waiting for approval)". */
+    val termsNote: String? = null,
 ) {
     companion object {
         const val SALES_TITLE = "SALES RECEIPT"
@@ -70,7 +79,14 @@ object ReceiptFormatter {
             }
         }
         out += ReceiptLine(rule)
+        if (r.discount > 0 && r.subtotal != null) {
+            out += ReceiptLine(twoCol("Subtotal", Money.format(r.subtotal), columns))
+            val label = r.discountPct?.let { "Discount $it%" } ?: "Discount"
+            out += ReceiptLine(twoCol(label, "-" + Money.format(r.discount), columns))
+        }
         out += ReceiptLine(twoCol("TOTAL", Money.format(r.total), columns), bold = true)
+        r.payment?.let { p -> wrap("Payment: $p", columns).forEach { out += ReceiptLine(it) } }
+        r.termsNote?.takeIf { it.isNotBlank() }?.let { n -> wrap(n, columns).forEach { out += ReceiptLine(it) } }
         r.notes?.takeIf { it.isNotBlank() }?.let { n ->
             out += ReceiptLine("")
             wrap("Notes: $n", columns).forEach { out += ReceiptLine(it) }

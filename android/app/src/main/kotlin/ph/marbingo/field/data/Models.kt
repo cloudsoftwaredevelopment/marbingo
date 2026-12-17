@@ -48,6 +48,53 @@ data class GeoFix(val lat: Double, val lng: Double, val accuracy: Double?)
 enum class SyncState { QUEUED, SYNCED, ERROR }
 enum class OrderStatus { PENDING, DELIVERED, CANCELLED }
 
+/** A discount / payment-terms request on an order (0.15): NONE = nothing asked; a MANAGER decides the rest on the web. */
+enum class Approval { NONE, PENDING, APPROVED, DECLINED }
+
+/** Discounts and payment terms an agent may ask for (docs/field-api.md), and their words on slips. */
+object OrderTerms {
+    val DISCOUNTS = listOf(5, 10, 20)
+    val TERMS = listOf(30, 60)
+    private val day = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH)
+
+    fun payment(days: Int?): String = if (days == null || days == 0) "On delivery" else "$days days"
+
+    /** "10% off, 30 days": what the agent asked for. */
+    fun asked(o: Order): String = listOfNotNull(o.discountRequested?.let { "$it% off" }, o.termsRequested?.let { "$it days" }).joinToString(", ")
+
+    /** "2027-01-16" -> "16 Jan 2027" (null if not a date). */
+    fun dueDay(iso: String?, pattern: java.time.format.DateTimeFormatter = day): String? =
+        iso?.let { runCatching { java.time.LocalDate.parse(it).format(pattern) }.getOrNull() }
+
+    /** Slip "Payment" row: "On delivery", "30 days", "30 days · due 16 Jan 2027". Null for truck sales (paid). */
+    fun slipPayment(o: Order): String? {
+        if (o.isSale) return null
+        val days = o.invoice?.termsDays ?: o.termsDays
+        return payment(days) + (dueDay(o.invoice?.dueOn)?.let { " · due $it" } ?: "")
+    }
+
+    /** Slip line while a manager hasn't decided: "Asked: 10% off, 30 days (waiting for approval)". */
+    fun slipNote(o: Order): String? =
+        if (!o.isSale && o.status == OrderStatus.PENDING && o.approval == Approval.PENDING) "Asked: ${asked(o)} (waiting for approval)" else null
+}
+
+/** A delivered order's invoice: what the store pays and, on terms, what is still owed. [status]: cash|due|partial|overdue|paid. */
+data class Invoice(
+    val subtotal: Long,
+    val discountPct: Int?,
+    val discount: Long,
+    val total: Long,
+    val termsDays: Int?,
+    /** "YYYY-MM-DD" (Manila). */
+    val dueOn: String?,
+    val status: String,
+    val paid: Long,
+    val balance: Long,
+    val daysOverdue: Int,
+) {
+    val onTerms: Boolean get() = termsDays != null && status != "cash"
+}
+
 data class OrderLine(
     val itemId: Int,
     val name: String,
@@ -83,7 +130,20 @@ data class Order(
     val oversold: Boolean = false,
     /** False for another agent's order shown as store history (read-only, no detail screen). */
     val mine: Boolean = true,
+    /** 0.15: lines at pack prices before any discount ([total] = subtotal − [discount]). */
+    val subtotal: Long = total,
+    val discountRequested: Int? = null,
+    val termsRequested: Int? = null,
+    /** What a manager granted (null until approved, or declined). */
+    val discountPct: Int? = null,
+    val discount: Long = 0,
+    val termsDays: Int? = null,
+    val approval: Approval = Approval.NONE,
+    val approvalNote: String? = null,
+    /** Set once delivered (from the server). */
+    val invoice: Invoice? = null,
 ) {
+    val asked: Boolean get() = discountRequested != null || termsRequested != null
     /** "#12" once synced, otherwise a short local reference like "L-3F9A". Truck sales are prefixed "S". */
     val reference: String get() = (if (isSale) "S" else "") + (serverId?.let { "#$it" } ?: "L-" + clientUuid.take(4).uppercase())
 }

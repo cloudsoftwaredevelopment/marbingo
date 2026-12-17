@@ -114,6 +114,8 @@ class FakeOrders(private val stores: FakeStores = FakeStores()) : OrderRepositor
     var cancelError: Exception? = null
     /** visitClientUuid passed to the last place() call. */
     var lastVisit: String? = null
+    /** (discountRequested, termsRequested) of the last placed order. */
+    var lastAsked: Pair<Int?, Int?> = null to null
     override fun recent(limit: Int): Flow<List<Order>> = all
     override fun forStore(storeClientUuid: String) = all.map { l -> l.filter { it.storeClientUuid == storeClientUuid } }
     override fun observe(clientUuid: String) = all.map { l -> l.firstOrNull { it.clientUuid == clientUuid } }
@@ -121,14 +123,21 @@ class FakeOrders(private val stores: FakeStores = FakeStores()) : OrderRepositor
         (a + o).filter { it.storeClientUuid == storeClientUuid }.sortedByDescending { it.orderedAt }
     }
     override suspend fun anyOrder(clientUuid: String): Order? = (all.value + others.value).firstOrNull { it.clientUuid == clientUuid }
-    override suspend fun place(storeClientUuid: String, lines: List<CartLine>, notes: String?, visitClientUuid: String?): String {
+    override suspend fun place(
+        storeClientUuid: String, lines: List<CartLine>, notes: String?, visitClientUuid: String?,
+        discountRequested: Int?, termsRequested: Int?,
+    ): String {
         lastVisit = visitClientUuid
+        lastAsked = discountRequested to termsRequested
         val id = UUID.randomUUID().toString()
         val ls = lines.map { OrderLine(it.item.id, it.item.name, it.item.unit, it.qty, it.item.sellingPrice, it.total, null, it.priced.parts) }
         val storeName = stores.all.value.firstOrNull { it.clientUuid == storeClientUuid }?.name ?: "?"
+        val asked = discountRequested != null || termsRequested != null
         all.value = listOf(
             Order(id, null, storeClientUuid, storeName, Sample.session.name, System.currentTimeMillis(), OrderStatus.PENDING,
-                SyncState.QUEUED, null, notes, ls.sumOf { it.lineTotal }, ls, null, null),
+                SyncState.QUEUED, null, notes, ls.sumOf { it.lineTotal }, ls, null, null,
+                discountRequested = discountRequested, termsRequested = termsRequested,
+                approval = if (asked) Approval.PENDING else Approval.NONE),
         ) + all.value
         return id
     }
