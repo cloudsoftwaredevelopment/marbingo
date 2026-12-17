@@ -31,6 +31,22 @@
 .modal .total { display: flex; justify-content: space-between; align-items: baseline; font-size: 15px; font-weight: 600; }
 .modal .total .mono { font-size: 22px; font-weight: 500; }
 
+/* 0.15 discounts / payment terms */
+.chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.modal .sums { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; font-size: 14px; color: var(--muted); }
+.money-box { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; padding: 12px 14px; background: var(--surface); border-radius: 10px; }
+.money-box > div { display: flex; flex-direction: column; gap: 2px; }
+.money-box dt { font-size: 12px; color: var(--muted); }
+.money-box dd { margin: 0; font-size: 15px; font-weight: 600; }
+.approval-box { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 10px; background: var(--surface); border: 1px solid var(--warn-bg); }
+.approval-box h3 { margin: 0; font: 600 16px var(--font-sans); }
+.approval-box .state { margin: 0; font-size: 14px; }
+.approval-box .store-owes { margin: 0; font-size: 14px; font-weight: 500; }
+.approval-box .store-owes.late { color: var(--danger-strong); }
+.approval-box .pick-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.approval-box .pick-row .lbl { min-width: 80px; font-size: 13px; font-weight: 600; }
+.approval-box .field .input { max-width: 420px; }
+
 /* store detail */
 .stores-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .stores-list .result-btn[aria-current="true"] { border-color: var(--accent); background: var(--accent-tint); }
@@ -45,7 +61,7 @@
   .slip-print .c { text-align: center; }
   .slip-print hr { border: 0; border-top: 1px dashed #000; margin: 5px 0; }
   .slip-print .ln { margin-bottom: 4px; }
-  .slip-print .ln .r { display: flex; justify-content: space-between; gap: 6px; }
+  .slip-print .r { display: flex; justify-content: space-between; gap: 6px; }
   .slip-print .tot { display: flex; justify-content: space-between; font-weight: 700; font-size: 13px; }
   .slip-print .sig { margin-top: 18px; }
   @page { margin: 0; }

@@ -4,11 +4,15 @@ import api, { apiError } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { can } from '../lib/roles';
 import { num, peso, deliveredTotal, deliveredLineTotal, orderTotal, partsWithMoney } from '../lib/format';
-import { priceQty } from '../lib/pricing';
+import { priceQty, discountAmount } from '../lib/pricing';
+import {
+  addDays, askedLabel, approvalChip, dayLabel, discountChoices, grantedLabel, invoiceChip, manilaToday, termsChoices, termsLabel,
+} from '../lib/terms';
 import '../styles/forms.css';
 import '../styles/orders.css';
 
-const STATUS = [['pending', 'Pending'], ['delivered', 'Delivered'], ['cancelled', 'Cancelled'], ['all', 'All']];
+const STATUS = [['pending', 'Pending'], ['approval', 'Needs approval'], ['delivered', 'Delivered'], ['cancelled', 'Cancelled'], ['all', 'All']];
+const WAITING = 'Waiting for a manager to approve the discount or payment terms.';
 const BADGE = { pending: 'badge-low', delivered: 'badge-in', cancelled: 'badge-out' };
 const LABEL = { pending: 'Pending', delivered: 'Delivered', cancelled: 'Cancelled' };
 const dtFmt = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' });
@@ -64,7 +68,10 @@ function DeliverDialog({ order, onClose, onDone }) {
     return Number.isFinite(n) ? Math.min(l.qty, Math.max(0, n)) : l.qty;
   };
   const priced = order.lines.map((l) => repriceLine(l, val(l)));
-  const total = priced.reduce((a, r) => a + r.total, 0);
+  const subtotal = priced.reduce((a, r) => a + r.total, 0);
+  // A manager-approved discount comes off what is actually delivered (the server does the same).
+  const discount = discountAmount(subtotal, order.discountPct || 0);
+  const total = subtotal - discount;
   const none = order.lines.every((l) => val(l) === 0);
 
   async function confirm() {
@@ -98,7 +105,18 @@ function DeliverDialog({ order, onClose, onDone }) {
             </div>
           ))}
         </div>
+        {discount > 0 && (
+          <div className="sums" aria-live="polite">
+            <span>Subtotal</span><span className="mono">{peso(subtotal)}</span>
+            <span>Discount {order.discountPct}% (approved)</span><span className="mono">−{peso(discount)}</span>
+          </div>
+        )}
         <div className="total"><span>New total</span><span className="mono" aria-live="polite">{peso(total)}</span></div>
+        <p className="page-sub" style={{ margin: 0 }}>
+          {order.termsDays
+            ? `Payment: ${order.termsDays} days. Due ${dayLabel(addDays(manilaToday(), order.termsDays))}; it will be listed under Receivables until paid.`
+            : 'Payment: on delivery.'}
+        </p>
         {err && <div role="alert" className="banner-err">{err}</div>}
         <div className="actions">
           <button type="button" className="btn btn-ghost" onClick={onClose}>Close</button>
@@ -178,10 +196,161 @@ function Slip({ order, shop }) {
         );
       })}
       <hr />
-      <div className="tot"><span>TOTAL</span><span>{peso(orderTotal(order))}</span></div>
+      <SlipSums order={order} />
       <div className="sig">Received by: ____________</div>
     </div>,
     document.body
+  );
+}
+
+// Subtotal / discount / total / payment terms on the 58 mm slip.
+function SlipSums({ order }) {
+  const inv = order.status === 'delivered' ? order.invoice : null;
+  const subtotal = inv ? inv.subtotal : order.subtotal ?? order.total;
+  const discount = inv ? inv.discount : order.discount || 0;
+  const pct = inv ? inv.discountPct : order.discountPct;
+  const terms = inv ? inv.termsDays : order.termsDays;
+  const waiting = order.status === 'pending' && order.approval === 'pending';
+  return (
+    <>
+      {discount > 0 && (
+        <>
+          <div className="r"><span>Subtotal</span><span>{peso(subtotal)}</span></div>
+          <div className="r"><span>Discount {pct}%</span><span>-{peso(discount)}</span></div>
+        </>
+      )}
+      <div className="tot"><span>TOTAL</span><span>{peso(orderTotal(order))}</span></div>
+      <div className="r"><span>Payment</span><span>{terms ? `${terms} days` : 'On delivery'}</span></div>
+      {inv?.dueOn && <div className="r"><span>Due</span><span>{dayLabel(inv.dueOn)}</span></div>}
+      {waiting && <div>Asked: {askedLabel(order)} (waiting for approval)</div>}
+    </>
+  );
+}
+
+// Money summary in an order's detail: subtotal, discount, total, terms, and the invoice once delivered.
+function MoneyBox({ o }) {
+  const inv = o.status === 'delivered' ? o.invoice : null;
+  const show = (o.approval && o.approval !== 'none') || (inv && inv.status !== 'cash');
+  if (!show) return null;
+  const sub = inv ? inv.subtotal : o.subtotal;
+  const disc = inv ? inv.discount : o.discount;
+  const pct = inv ? inv.discountPct : o.discountPct;
+  const terms = inv ? inv.termsDays : o.termsDays;
+  return (
+    <dl className="money-box">
+      <div><dt>Subtotal</dt><dd className="mono">{peso(sub)}</dd></div>
+      <div><dt>Discount</dt><dd className="mono">{disc ? `${pct}% · −${peso(disc)}` : 'None'}</dd></div>
+      <div><dt>Total</dt><dd className="mono">{peso(orderTotal(o))}</dd></div>
+      <div><dt>Payment</dt><dd>{termsLabel(terms)}</dd></div>
+      {inv?.dueOn && (
+        <>
+          <div><dt>Due</dt><dd>{dayLabel(inv.dueOn)}</dd></div>
+          <div><dt>Paid</dt><dd className="mono">{peso(inv.paid)}</dd></div>
+          <div><dt>Balance</dt><dd className="mono">{peso(inv.balance)}</dd></div>
+        </>
+      )}
+    </dl>
+  );
+}
+
+// A manager decides an agent's discount / payment-terms request: as asked, less, or declined.
+function ApprovalPanel({ order, canDecide, onDone }) {
+  const [ctx, setCtx] = useState(null);
+  const pendingNow = order.approval === 'pending';
+  const [pct, setPct] = useState(pendingNow ? order.discountRequested || 0 : order.discountPct || 0);
+  const [days, setDays] = useState(pendingNow ? order.termsRequested || 0 : order.termsDays || 0);
+  const [note, setNote] = useState(order.approvalNote || '');
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    if (!canDecide) return undefined;
+    let live = true;
+    Promise.all([
+      api.get(`/orders/${order.id}`),
+      api.get('/orders', { params: { customerId: order.customer?.id, status: 'delivered' } }),
+    ]).then(([d, l]) => {
+      if (live) setCtx({ balance: d.data.storeBalance, recent: (l.data.orders || []).slice(0, 3) });
+    }).catch(() => { if (live) setCtx({ failed: true }); });
+    return () => { live = false; };
+  }, [order.id, order.customer?.id, canDecide]);
+
+  async function send(kind, body) {
+    setBusy(kind); setErr('');
+    try {
+      const { data } = await api.post(`/orders/${order.id}/approval`, { ...body, note: note.trim() || null });
+      const o = data.order;
+      onDone(o.approval === 'declined'
+        ? `Order #${o.id}: request declined. The store pays the full price on delivery.`
+        : `Order #${o.id} approved: ${grantedLabel(o)}.`);
+    } catch (e) {
+      setErr(apiError(e).message);
+      setBusy('');
+    }
+  }
+
+  const preview = order.subtotal - discountAmount(order.subtotal, pct);
+  const state = order.approval === 'pending'
+    ? `Waiting for a manager. ${order.agent ? fullName(order.agent) : 'The agent'} asked for ${askedLabel(order)}.`
+    : order.approval === 'declined'
+      ? `Declined by ${fullName(order.approvedBy)}${order.approvedAt ? ' · ' + fmtDT(order.approvedAt) : ''}. Asked: ${askedLabel(order)}.`
+      : `Approved by ${fullName(order.approvedBy)}${order.approvedAt ? ' · ' + fmtDT(order.approvedAt) : ''}: ${grantedLabel(order)}. Asked: ${askedLabel(order)}.`;
+
+  return (
+    <section className="approval-box" aria-label="Discount and payment terms">
+      <h3>Discount and payment terms</h3>
+      <p className="state">{state}</p>
+      {order.approvalNote && !canDecide && <p className="state">Note: {order.approvalNote}</p>}
+      {canDecide && (
+        <>
+          {ctx?.balance && (
+            <p className={'store-owes' + (ctx.balance.overdueCount ? ' late' : '')}>
+              {order.customer?.name} owes {peso(ctx.balance.balanceDue)} on {num(ctx.balance.openCount)} invoice{ctx.balance.openCount === 1 ? '' : 's'}
+              {ctx.balance.overdueCount ? ` · ${peso(ctx.balance.overdueAmount)} overdue (${num(ctx.balance.overdueCount)})` : ' · nothing overdue'}.
+            </p>
+          )}
+          {ctx?.recent?.length > 0 && (
+            <p className="state">Last deliveries: {ctx.recent.map((r) => `#${r.id} ${peso(orderTotal(r))}${r.invoice?.termsDays ? ` (${r.invoice.termsDays} d, ${invoiceChip(r.invoice)?.text.toLowerCase()})` : ''}`).join(' · ')}</p>
+          )}
+          {ctx?.failed && <p className="state">Couldn't load the store's balance.</p>}
+          <div className="pick-row" role="group" aria-label="Discount to give">
+            <span className="lbl">Discount</span>
+            {order.discountRequested ? discountChoices(order.discountRequested).map((v) => (
+              <button key={v} type="button" className="pill" aria-pressed={pct === v} onClick={() => setPct(v)}>{v ? `${v}%` : 'None'}</button>
+            )) : <span className="muted">Not asked</span>}
+          </div>
+          <div className="pick-row" role="group" aria-label="Payment terms to give">
+            <span className="lbl">Payment</span>
+            {order.termsRequested ? termsChoices(order.termsRequested).map((v) => (
+              <button key={v} type="button" className="pill" aria-pressed={days === v} onClick={() => setDays(v)}>{termsLabel(v)}</button>
+            )) : <span className="muted">Not asked</span>}
+          </div>
+          <p className="state">
+            Store pays <strong className="mono">{peso(preview)}</strong>{pct ? ` (${peso(order.subtotal)} less ${pct}%)` : ''}
+            {days ? `, due ${days} days after delivery` : ', on delivery'}. Final amount follows what is delivered.
+          </p>
+          <div className="field">
+            <label htmlFor={`ap-note-${order.id}`}>Note for the agent (optional)</label>
+            <input id={`ap-note-${order.id}`} className="input" maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. 10% max for this store" />
+          </div>
+          {err && <div role="alert" className="banner-err">{err}</div>}
+          <div className="row-actions">
+            <button type="button" className="btn btn-primary btn-sm" disabled={!!busy}
+              onClick={() => send('asked', { discountPct: order.discountRequested || 0, termsDays: order.termsRequested || 0 })}>
+              {busy === 'asked' ? 'Saving…' : 'Approve as asked'}
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={!!busy || (!pct && !days)}
+              onClick={() => send('save', { discountPct: pct, termsDays: days })}>
+              {busy === 'save' ? 'Saving…' : 'Save decision'}
+            </button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={!!busy}
+              onClick={() => send('decline', { discountPct: 0, termsDays: 0 })}>
+              {busy === 'decline' ? 'Saving…' : 'Decline'}
+            </button>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -190,6 +359,7 @@ const shownTotal = orderTotal;
 export default function Orders() {
   const { user, settings } = useAuth();
   const actions = can(user, 'orderActions');
+  const approver = can(user, 'orderApprove');
   const isAgent = user?.role === 'AGENT';
   const [status, setStatus] = useState('pending');
   const [agentId, setAgentId] = useState('');
@@ -207,7 +377,8 @@ export default function Orders() {
 
   const load = useCallback(() => {
     const params = {};
-    if (status !== 'all') params.status = status;
+    if (status === 'approval') params.approval = 'pending';
+    else if (status !== 'all') params.status = status;
     if (agentId) params.agentId = agentId;
     if (from) params.from = from;
     if (to) params.to = to;
@@ -242,8 +413,8 @@ export default function Orders() {
     const list = data?.orders || [];
     return q ? list.filter((o) => (o.customer?.name || '').toLowerCase().includes(q)) : list;
   }, [data, store]);
-  const counts = data?.counts || { pending: 0, delivered: 0, cancelled: 0 };
-  const countFor = (id) => (id === 'all' ? counts.pending + counts.delivered + counts.cancelled : counts[id]);
+  const counts = data?.counts || { pending: 0, delivered: 0, cancelled: 0, approvals: 0 };
+  const countFor = (id) => (id === 'all' ? counts.pending + counts.delivered + counts.cancelled : id === 'approval' ? counts.approvals || 0 : counts[id]);
 
   function done(msg) {
     setDialog(null);
@@ -308,7 +479,9 @@ export default function Orders() {
         {!data && loading ? (
           <p className="empty">Loading orders…</p>
         ) : orders.length === 0 ? (
-          <p className="empty">{status === 'pending' && !store && !agentId && !from && !to ? 'No pending orders.' : 'No orders match these filters.'}</p>
+          <p className="empty">{!store && !agentId && !from && !to && status === 'pending' ? 'No pending orders.'
+            : !store && !agentId && !from && !to && status === 'approval' ? 'No discounts or payment terms waiting for approval.'
+              : 'No orders match these filters.'}</p>
         ) : (
           <div className="table-wrap">
             <table className="tbl orders" style={{ minWidth: 760 }}>
@@ -332,7 +505,13 @@ export default function Orders() {
                         <td style={{ whiteSpace: 'nowrap' }}>{fmtDT(o.orderedAt)}</td>
                         <td className="num">{itemCount(o)}</td>
                         <td className="num">{peso(shownTotal(o))}</td>
-                        <td><span className={'badge ' + (BADGE[o.status] || 'badge-none')}>{LABEL[o.status] || o.status}</span></td>
+                        <td>
+                          <span className="chips">
+                            <span className={'badge ' + (BADGE[o.status] || 'badge-none')}>{LABEL[o.status] || o.status}</span>
+                            {o.status === 'pending' && approvalChip(o) && <span className={'badge ' + approvalChip(o).tone}>{approvalChip(o).text}</span>}
+                            {o.status === 'delivered' && invoiceChip(o.invoice) && <span className={'badge ' + invoiceChip(o.invoice).tone}>{invoiceChip(o.invoice).text}</span>}
+                          </span>
+                        </td>
                       </tr>
                       {isOpen && (
                         <tr className="row-detail" id={`ord-${o.id}`}>
@@ -342,7 +521,16 @@ export default function Orders() {
                                 {o.notes && <span>Notes: {o.notes}</span>}
                                 {o.status === 'delivered' && <span>Delivered {fmtDT(o.deliveredAt)}{o.deliveredBy ? ` by ${fullName(o.deliveredBy)}` : ''}</span>}
                                 {o.status === 'cancelled' && <span>Cancelled{o.cancelledReason ? `: ${o.cancelledReason}` : ''}</span>}
+                                {o.status !== 'pending' && o.approval && o.approval !== 'none' && (
+                                  <span>
+                                    {o.approval === 'declined' ? 'Discount/terms declined' : o.approval === 'approved' ? `Approved: ${grantedLabel(o)}` : 'Was waiting for approval'}
+                                    {o.approvedBy ? ` by ${fullName(o.approvedBy)}` : ''} (asked {askedLabel(o)}){o.approvalNote ? ` · “${o.approvalNote}”` : ''}
+                                  </span>
+                                )}
                               </div>
+                              {o.status === 'pending' && o.approval && o.approval !== 'none' && (
+                                <ApprovalPanel key={`${o.id}-${o.approval}-${o.updatedAt || ''}`} order={o} canDecide={approver} onDone={done} />
+                              )}
                               <div className="table-wrap">
                                 <table className="tbl" style={{ minWidth: 420 }}>
                                   <thead><tr>
@@ -367,12 +555,16 @@ export default function Orders() {
                                   </tbody>
                                 </table>
                               </div>
+                              <MoneyBox o={o} />
                               <div className="row-actions">
                                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSlip(o)}>Print delivery slip</button>
                                 {actions && o.status === 'pending' && (
                                   <>
-                                    <button type="button" className="btn btn-primary btn-sm" onClick={() => setDialog({ kind: 'deliver', order: o })}>Deliver</button>
+                                    <button type="button" className="btn btn-primary btn-sm" disabled={o.approval === 'pending'}
+                                      aria-describedby={o.approval === 'pending' ? `wait-${o.id}` : undefined}
+                                      onClick={() => setDialog({ kind: 'deliver', order: o })}>Deliver</button>
                                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => setDialog({ kind: 'cancel', order: o })}>Cancel order</button>
+                                    {o.approval === 'pending' && <span id={`wait-${o.id}`} className="sub-note">{WAITING}</span>}
                                   </>
                                 )}
                               </div>

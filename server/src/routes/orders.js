@@ -9,6 +9,8 @@ const { storeIdFor } = require('../lib/customerMerge');
 const {
   priceLine, mergeLines, deliveryQuantities, parseDate, orderInclude, shapeOrder,
 } = require('../lib/orders');
+const { parseRequest, initialTerms, decide, saleTerms } = require('../lib/orderTerms');
+const { customerBalance } = require('../lib/receivables');
 
 router.param('id', idParam('Order not found.'));
 router.use(authenticate);
@@ -16,6 +18,7 @@ router.use(authenticate);
 const MAX_BATCH = 100;
 const STATUSES = ['pending', 'delivered', 'cancelled'];
 const staff = requireRole('MANAGER', 'INVENTORY');
+const manager = requireRole('MANAGER');
 const seeOrders = requireRole('MANAGER', 'INVENTORY', 'AGENT');
 
 class OrderError extends Error {
@@ -48,11 +51,15 @@ async function processOrder(o, user, customerIds) {
 
   const merged = mergeLines(o.lines);
   if (merged.error) return fail_(merged.error);
+  // Discount / payment terms asked on the tablet (0.15); absent from older apps.
+  const asked = parseRequest(o);
+  if (asked.error) return fail_(asked.error);
   const items = await prisma.item.findMany({ where: { id: { in: merged.lines.map((l) => l.itemId) } }, include: packInclude });
   const byId = new Map(items.map((i) => [i.id, i]));
   const bad = merged.lines.find((l) => !byId.has(l.itemId));
   if (bad) return fail_(`Unknown item ${bad.itemId}.`);
   const lines = merged.lines.map((l) => priceLine(byId.get(l.itemId), l.qty));
+  const subtotal = lines.reduce((n, l) => n + l.lineTotal, 0);
 
   try {
     const created = await prisma.order.create({
@@ -63,7 +70,7 @@ async function processOrder(o, user, customerIds) {
         visitClientUuid: typeof o.visitClientUuid === 'string' && o.visitClientUuid.trim() ? o.visitClientUuid.trim().slice(0, 64) : null,
         // Cancelled on the device before it ever synced: record it so it can never be delivered.
         ...(cancelReason ? { status: 'cancelled', cancelledReason: cancelReason } : {}),
-        total: lines.reduce((n, l) => n + l.lineTotal, 0),
+        ...initialTerms(subtotal, asked, user),
         lines: { create: lines },
       },
       include: orderInclude,
@@ -93,7 +100,11 @@ router.post('/batch', requireRole('MANAGER', 'AGENT'), wrap(async (req, res) => 
 }));
 
 router.get('/pending-count', staff, wrap(async (req, res) => {
-  res.json({ pending: await prisma.order.count({ where: { status: 'pending' } }) });
+  const [pending, approvals] = await Promise.all([
+    prisma.order.count({ where: { status: 'pending' } }),
+    prisma.order.count({ where: { status: 'pending', approval: 'pending' } }),
+  ]);
+  res.json({ pending, approvals });
 }));
 
 router.get('/', seeOrders, wrap(async (req, res) => {
@@ -112,16 +123,22 @@ router.get('/', seeOrders, wrap(async (req, res) => {
     if (a !== null) where.orderedAt.gte = startOfDay(a);
     if (z !== null) where.orderedAt.lt = startOfDay(z + 1);
   }
-  const [list, grouped] = await Promise.all([
+  // "Needs approval": pending orders whose discount / terms a manager hasn't decided yet.
+  const needsApproval = { status: 'pending', approval: 'pending' };
+  const listWhere = q.approval === 'pending'
+    ? { ...where, ...needsApproval }
+    : { ...where, ...(STATUSES.includes(q.status) ? { status: q.status } : {}) };
+  const [list, grouped, approvals] = await Promise.all([
     prisma.order.findMany({
-      where: { ...where, ...(STATUSES.includes(q.status) ? { status: q.status } : {}) },
+      where: listWhere,
       include: orderInclude,
       orderBy: [{ orderedAt: 'desc' }, { id: 'desc' }],
       take: 200,
     }),
     prisma.order.groupBy({ by: ['status'], where, _count: true }),
+    prisma.order.count({ where: { ...where, ...needsApproval } }),
   ]);
-  const counts = { pending: 0, delivered: 0, cancelled: 0 };
+  const counts = { pending: 0, delivered: 0, cancelled: 0, approvals };
   for (const g of grouped) counts[g.status] = g._count;
   res.json({ orders: list.map(shapeOrder), counts });
 }));
@@ -140,7 +157,22 @@ async function loadOrder(req, res) {
 
 router.get('/:id', seeOrders, wrap(async (req, res) => {
   const order = await loadOrder(req, res);
-  if (order) res.json({ order: shapeOrder(order) });
+  if (!order) return;
+  // Office staff deciding a discount / terms see what the store already owes.
+  const store = req.user.role === 'AGENT' ? undefined : await customerBalance(order.customerId);
+  res.json({ order: shapeOrder(order), ...(store ? { storeBalance: store } : {}) });
+}));
+
+// A manager grants the discount / payment terms the agent asked for, grants less, or declines (all zero).
+router.post('/:id/approval', manager, wrap(async (req, res) => {
+  const order = await loadOrder(req, res);
+  if (!order) return;
+  const d = decide(order, req.body, req.user);
+  if (d.error) return fail(res, order.status !== 'pending' ? 409 : 400, d.error);
+  // Conditional: a delivery or cancel that landed meanwhile wins.
+  const r = await prisma.order.updateMany({ where: { id: order.id, status: 'pending' }, data: d.data });
+  if (r.count !== 1) return fail(res, 409, 'This order is no longer pending.');
+  res.json({ order: shapeOrder(await prisma.order.findUnique({ where: { id: order.id }, include: orderInclude })) });
 }));
 
 router.post('/:id/deliver', staff, wrap(async (req, res) => {
@@ -148,6 +180,9 @@ router.post('/:id/deliver', staff, wrap(async (req, res) => {
   if (!order) return;
   if (order.status === 'delivered') return res.json({ order: shapeOrder(order) });
   if (order.status === 'cancelled') return fail(res, 409, 'This order was cancelled.');
+  if (order.approval === 'pending') {
+    return fail(res, 409, 'Waiting for a manager to approve the discount or payment terms.');
+  }
 
   const q = deliveryQuantities(order.lines, (req.body || {}).lines);
   if (q.error) return fail(res, 400, q.error);
@@ -157,11 +192,13 @@ router.post('/:id/deliver', staff, wrap(async (req, res) => {
     // Claim the order first so a concurrent delivery or cancel can't also run.
     const now = new Date();
     const claim = await tx.order.updateMany({
-      where: { id: order.id, status: 'pending' },
+      // approval: not pending — a request that arrived after the check above still blocks.
+      where: { id: order.id, status: 'pending', approval: { not: 'pending' } },
       data: { status: 'delivered', deliveredAt: now, deliveredById: req.user.id },
     });
     if (claim.count !== 1) {
       const fresh = await tx.order.findUnique({ where: { id: order.id }, include: orderInclude });
+      if (fresh.status === 'pending') throw new OrderError(409, 'Waiting for a manager to approve the discount or payment terms.');
       return { order: fresh };
     }
     const saleLines = [];
@@ -181,10 +218,14 @@ router.post('/:id/deliver', staff, wrap(async (req, res) => {
       }
       await tx.orderLine.update({ where: { id: l.id }, data: { deliveredQty: qty } });
     }
+    // Granted discount on what was actually delivered; terms give the invoice a due date. Re-read after the claim:
+    // a decision changed after loadOrder is seen here, and none can land now (approval needs status pending).
+    const granted = await tx.order.findUnique({ where: { id: order.id }, select: { discountPct: true, termsDays: true } });
+    const terms = saleTerms(granted, saleLines.reduce((n, l) => n + l.lineTotal, 0), now);
     const sale = await tx.sale.create({
       data: {
         soldAt: now, cashierId: order.agentId, channel: 'field', customerId: order.customerId,
-        total: saleLines.reduce((n, l) => n + l.lineTotal, 0),
+        ...terms,
         lines: { create: saleLines },
       },
     });

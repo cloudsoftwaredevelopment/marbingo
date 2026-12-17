@@ -174,7 +174,7 @@ export default [
       { type: 'p', text: 'These come through three channels: walk-in (counter) sales, field orders and truck sales.' },
       { type: 'h', text: 'The four totals' },
       { type: 'list', items: [
-        '**Gross sales** - total pesos sold in the period.',
+        '**Gross sales** - total pesos sold in the period, after any approved order discounts. When discounts were given, the line below it says how much ("After ₱… discounts given"). The item and store tables show list prices.',
         '**Transactions** - number of sales.',
         '**Units sold** - total quantity, counted in base units.',
         '**Average sale** - gross sales divided by transactions.',

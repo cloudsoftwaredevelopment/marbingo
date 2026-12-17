@@ -82,17 +82,33 @@ Matching rules live in `server/src/lib/storeMatch.js` and the tablet's `core/...
                | { "clientUuid": "…", "ok": false, "error": "Unknown item 99." } ] }
   ```
   Each order is processed on its own. If an order with the same `clientUuid` exists, the response is that order (`ok: true`) and nothing is duplicated. Lines are priced by the server with the pack pricing rule (docs/pricing.md), with a per-line pricing snapshot. Duplicate items are merged. Each `qty` must be an integer ≥ 1. The batch holds at most 100 orders. The agent is `req.user`.
-- `GET /api/orders?status=&agentId=&customerId=&from=YYYY-MM-DD&to=YYYY-MM-DD` → `{ orders: [Order], counts: { pending, delivered, cancelled } }`. MANAGER and INVENTORY see all orders; AGENT sees only their own. The list is newest first, at most 200. Dates are matched on `orderedAt` in Manila time.
-- `GET /api/orders/pending-count` (MANAGER, INVENTORY) → `{ pending }` (for the sidebar badge).
-- `GET /api/orders/:id` → `{ order: Order }` (an AGENT only gets their own).
+- `GET /api/orders?status=&approval=pending&agentId=&customerId=&from=YYYY-MM-DD&to=YYYY-MM-DD` → `{ orders: [Order], counts: { pending, delivered, cancelled, approvals } }` (`approval=pending` lists pending orders whose request a manager hasn't decided; it overrides `status`). MANAGER and INVENTORY see all orders; AGENT sees only their own. The list is newest first, at most 200. Dates are matched on `orderedAt` in Manila time.
+- `GET /api/orders/pending-count` (MANAGER, INVENTORY) → `{ pending, approvals }` (for the sidebar badge; approvals are pending orders too).
+- `GET /api/orders/:id` → `{ order: Order, storeBalance? }` (an AGENT only gets their own; office staff also get the store's `{ balanceDue, overdueAmount, overdueCount, openCount }`).
 - `POST /api/orders/:id/deliver` (MANAGER, INVENTORY) `{ lines: [ { itemId, qty } ] }`. `qty` is the delivered quantity, 0 ≤ qty ≤ ordered. A line that's left out counts as delivered in full. This runs in one transaction:
   1. a conditional stock decrement per line, returning 409 `Not enough stock for "<name>" (<n> left).` on a shortfall;
   2. it creates a Sale with `channel: field`, `cashierId` = the agent, `customerId`, and lines at the order's `unitPrice`;
   3. it writes StockMoves with `reason: sale`;
   4. it sets `deliveredQty`, `status: delivered`, `deliveredAt`, `deliveredById` and `saleId`.
 
-  If every qty is 0, the request is rejected with 400 "Deliver at least one item, or cancel the order.". If the order is already delivered, it returns 200 with the order unchanged. A cancelled order returns 409. The response is `{ order }`.
+  If every qty is 0, the request is rejected with 400 "Deliver at least one item, or cancel the order.". If the order is already delivered, it returns 200 with the order unchanged. A cancelled order returns 409, and so does an order whose `approval` is `pending` ("Waiting for a manager to approve the discount or payment terms."). The response is `{ order }`. The Sale gets the order's granted discount (on the **delivered** subtotal) and terms; see below.
 - `POST /api/orders/:id/cancel` `{ reason }` (MANAGER or INVENTORY, or the owning AGENT while the order is pending) → `{ order }`. A delivered order returns 409.
+
+## Discounts, terms and payments (0.15)
+
+An agent may ask for an order **discount** of 5, 10 or 20% and/or **payment terms** of 30 or 60 days; only a MANAGER grants them. Orders only: truck sales and web POS are unchanged (paid on the spot, no discount).
+
+- **Batch:** each order may carry `discountRequested` (5|10|20) and `termsRequested` (30|60); null/0/absent = not asked (0.14 apps send neither). Another value fails that order (`ok: false`). Asked by an AGENT → `approval: "pending"`; asked by a MANAGER → `approved` as asked at once; nothing asked → `none`.
+- **Order fields:** `subtotal` (lines at pack prices), `discountRequested`, `termsRequested`, `discountPct`, `discount`, `termsDays` (granted; null/0 until approved), `total` = subtotal − discount, `approval` (`none|pending|approved|declined`), `approvalNote`, `approvedBy`, `approvedAt`, and `invoice` once delivered:
+  `{ subtotal, discountPct, discount, total, termsDays, dueOn: "YYYY-MM-DD", status: "cash|due|partial|overdue|paid", paid, balance, daysOverdue }`. Cash invoices are `status: "cash"`, `balance: 0`.
+- **Money:** `discount = floor((subtotal × pct + 50) / 100)` (half up, centavos), the same in server/client `pricing.js` and android `Pricing.kt`, all tested by `docs/pricing-vectors.json` → `discounts`. On delivery it applies to the delivered subtotal; `SaleLine.lineTotal` stays at list price; `Sale.total` is net.
+- **Due date:** `dueOn` = delivery day in Manila + `termsDays`. Overdue when today (Manila) > `dueOn` and balance > 0.
+- `POST /api/orders/:id/approval` (MANAGER) `{ discountPct: 0|5|10|20, termsDays: 0|30|60, note? }` → `{ order }`. Each value ≤ what was asked (400 otherwise; 400 when nothing was asked). All zero = `declined` (full price, on delivery). Allowed again while the order is pending (changes the decision); 409 once delivered or cancelled. Bumps `updatedAt` so tablets re-pull.
+- `GET /api/receivables?status=overdue|due|unpaid|paid&customerId=&agentId=` (MANAGER, INVENTORY) → `{ status, invoices: [Invoice], counts: { overdue, due, unpaid, paid }, totals: { balanceDue, overdueAmount } }`. `due` = not overdue and due within 7 days. Invoice = order invoice fields + `saleId, orderId, customer, agent, deliveredAt, daysLeft, payments: [{ id, amount, paidOn, method, reference, note, receivedBy, createdAt, voidedAt, voidedBy, voidReason }]`.
+- `GET /api/receivables/summary` (MANAGER, INVENTORY) → `{ overdueCount, overdueAmount }` (sidebar badge). `GET /api/receivables/:saleId` → `{ invoice }`.
+- `POST /api/receivables/:saleId/payments` (MANAGER, INVENTORY) `{ amount (centavos, ≥ 1, ≤ balance), paidOn?: "YYYY-MM-DD" (default today, not future), method?: cash|check|bank|ewallet|other, reference?, note? }` → `{ invoice }`. Locks the sale row; 400 with `fields` on bad input; 409 when already paid. Bumps the order's `updatedAt`.
+- `POST /api/receivables/payments/:id/void` (MANAGER) `{ reason }` → `{ invoice }`. Never deletes; a voided payment no longer counts. 409 if already voided.
+- `GET /api/customers/:id` → `totals` also has `balanceDue, overdueAmount, overdueCount, openCount` for office staff. `GET /api/reports/sales` → `totals.discounts`.
 
 ## Items (changes)
 
@@ -110,6 +126,10 @@ Matching rules live in `server/src/lib/storeMatch.js` and the tablet's `core/...
 | truck-sales/batch | ✅ (with `truckId`) | | | ✅ (own truck) |
 | list/view orders | all | all | | own |
 | deliver / cancel | ✅ | ✅ | | cancel own pending |
+| ask discount / terms (batch) | ✅ (auto-approved) | | | ✅ |
+| approve discount / terms | ✅ | | | |
+| receivables, record payment | ✅ | ✅ | | |
+| void payment | ✅ | | | |
 | customers read | ✅ | ✅ | | ✅ |
 | customers create/edit | ✅ | ✅ | | ✅ (edit own) |
 | web POST /api/sales | ✅ | | ✅ | ✗ (removed) |

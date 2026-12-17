@@ -27,7 +27,8 @@ const NAV = [
   { to: '/items', label: 'Items', cap: 'items', end: true, icon: <><path d="M8 6h12" /><path d="M8 12h12" /><path d="M8 18h12" /><path d="M4 6h.01" /><path d="M4 12h.01" /><path d="M4 18h.01" /></> },
   { to: '/items/new', label: 'Add item', cap: 'items', icon: <><path d="M21 8 12 3 3 8v8l9 5 9-5z" /><path d="M3 8l9 5 9-5" /><path d="M12 13v8" /></> },
   { to: '/pos', label: 'Record sale', cap: 'pos', icon: <><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z" /><path d="M9 8h6" /><path d="M9 12h6" /></> },
-  { to: '/orders', label: 'Orders', agentLabel: 'My orders', cap: 'orders', badge: true, icon: <><path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1z" /><path d="M8 6H6a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1h-2" /><path d="M9 12h6" /><path d="M9 16h4" /></> },
+  { to: '/orders', label: 'Orders', agentLabel: 'My orders', cap: 'orders', badge: 'orders', icon: <><path d="M9 4h6a1 1 0 0 1 1 1v1H8V5a1 1 0 0 1 1-1z" /><path d="M8 6H6a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1h-2" /><path d="M9 12h6" /><path d="M9 16h4" /></> },
+  { to: '/receivables', label: 'Receivables', cap: 'receivables', badge: 'overdue', icon: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18" /><path d="M7 15h4" /></> },
   { to: '/stores', label: 'Stores', cap: 'stores', icon: <><path d="M4 9l1.5-5h13L20 9" /><path d="M4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0A2.7 2.7 0 0 0 20 9" /><path d="M5 12v8h14v-8" /><path d="M10 20v-5h4v5" /></> },
   { to: '/trucks', label: 'Trucks', cap: 'trucks', icon: <><path d="M2 6h11v10H2z" /><path d="M13 10h4l3 3v3h-7" /><circle cx="7" cy="17.5" r="1.8" /><circle cx="16.5" cy="17.5" r="1.8" /></> },
   { to: '/visits', label: 'Visits', cap: 'visits', icon: <><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></> },
@@ -111,23 +112,33 @@ function TopItems({ showRevenue }) {
   );
 }
 
-// Pending field orders, for the nav badge (staff only). Polls every 60s.
-function usePendingCount(enabled) {
+// A number for a nav badge (staff only), polled every 60s.
+function usePolledCount(enabled, path, pick) {
   const [n, setN] = useState(0);
   useEffect(() => {
     if (!enabled) return undefined;
     let live = true;
-    const load = () => api.get('/orders/pending-count').then((r) => { if (live) setN(Number(r.data?.pending) || 0); }).catch(() => {});
+    const load = () => api.get(path).then((r) => { if (live) setN(Number(pick(r.data)) || 0); }).catch(() => {});
     load();
     const t = setInterval(load, 60000);
     return () => { live = false; clearInterval(t); };
-  }, [enabled]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, path]);
   return n;
 }
+// Orders: pending field orders; the ones waiting for a manager's approval (0.15) are pending too.
+const pickPending = (d) => d?.pending;
+const pickOverdue = (d) => d?.overdueCount;
+
+const BADGE_LABEL = { orders: (n) => `${n} pending`, overdue: (n) => `${n} overdue` };
+const BADGE_BG = { orders: '#7BC3A0', overdue: '#F0B35B' };
 
 export default function Sidebar({ onClose }) {
   const { user, settings, logout } = useAuth();
-  const pending = usePendingCount(can(user, 'orderActions'));
+  const badges = {
+    orders: usePolledCount(can(user, 'orderActions'), '/orders/pending-count', pickPending),
+    overdue: usePolledCount(can(user, 'receivables'), '/receivables/summary', pickOverdue),
+  };
   const shop = settings?.shopName || 'Marbingo';
   const ini = initials(user?.firstName, user?.lastName);
 
@@ -152,8 +163,8 @@ export default function Sidebar({ onClose }) {
             style={({ isActive }) => ({ minHeight: 44, display: 'flex', alignItems: 'center', gap: 12, padding: '0 12px', borderRadius: 10, textDecoration: 'none', fontSize: 15, fontWeight: 500, background: isActive ? '#F4F2EC' : 'transparent', color: isActive ? '#1C1B18' : '#D9D5CB' })}>
             <Icon>{n.icon}</Icon>
             <span style={{ flex: '1 1 auto' }}>{user?.role === 'AGENT' && n.agentLabel ? n.agentLabel : n.label}</span>
-            {n.badge && pending > 0 && (
-              <span role="img" aria-label={`${pending} pending`} style={{ minWidth: 22, height: 22, padding: '0 7px', borderRadius: 11, background: '#7BC3A0', color: '#1C1B18', font: "600 12px 'IBM Plex Mono', ui-monospace, monospace", display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{pending > 99 ? '99+' : pending}</span>
+            {n.badge && badges[n.badge] > 0 && (
+              <span role="img" aria-label={BADGE_LABEL[n.badge](badges[n.badge])} style={{ minWidth: 22, height: 22, padding: '0 7px', borderRadius: 11, background: BADGE_BG[n.badge], color: '#1C1B18', font: "600 12px 'IBM Plex Mono', ui-monospace, monospace", display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{badges[n.badge] > 99 ? '99+' : badges[n.badge]}</span>
             )}
           </NavLink>
         ))}

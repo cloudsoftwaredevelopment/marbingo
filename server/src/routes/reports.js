@@ -16,14 +16,14 @@ router.get('/sales', requireRole('MANAGER', 'INVENTORY'), wrap(async (req, res) 
   if (p.error) {
     return res.json({
       range: { label: p.error }, error: p.error, unit: 'By week',
-      totals: { gross: 0, transactions: 0, units: 0, average: 0 }, buckets: [], items: [], stores: [],
+      totals: { gross: 0, transactions: 0, units: 0, average: 0, discounts: 0 }, buckets: [], items: [], stores: [],
     });
   }
 
   const [sales, rows, stores, soldRows] = await Promise.all([
     prisma.sale.findMany({
       where: { soldAt: { gte: p.from, lt: p.to } },
-      select: { soldAt: true, total: true },
+      select: { soldAt: true, total: true, discount: true },
     }),
     prisma.$queryRaw`
       SELECT i.id, i.name, i.unit, c.name AS category,
@@ -52,8 +52,10 @@ router.get('/sales', requireRole('MANAGER', 'INVENTORY'), wrap(async (req, res) 
 
   const values = p.buckets.map(() => 0);
   let gross = 0;
+  let discounts = 0;
   for (const s of sales) {
-    gross += s.total;
+    gross += s.total; // after any order discount: what the stores pay
+    discounts += s.discount;
     const idx = bucketIndex(p.buckets, s.soldAt);
     if (idx >= 0) values[idx] += s.total;
   }
@@ -63,7 +65,8 @@ router.get('/sales', requireRole('MANAGER', 'INVENTORY'), wrap(async (req, res) 
   res.json({
     range: { label: p.label, from: p.fromDate, to: p.toDate },
     unit: p.unit,
-    totals: { gross, transactions, units, average: transactions ? Math.round(gross / transactions) : 0 },
+    // discounts: order discounts given (0.15); item revenue below stays at list price.
+    totals: { gross, transactions, units, average: transactions ? Math.round(gross / transactions) : 0, discounts },
     buckets: p.buckets
       .map((b, i) => ({ label: b.label, value: values[i], upcoming: b.upcoming, offHours: b.offHours }))
       .filter((b) => !b.offHours || b.value > 0)

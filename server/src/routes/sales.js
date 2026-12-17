@@ -61,6 +61,7 @@ router.post('/', requireRole('MANAGER', 'CASHIER'), wrap(async (req, res) => {
       data: {
         cashierId: req.user.id,
         channel,
+        subtotal: lines.reduce((n, l) => n + l.lineTotal, 0),
         total: lines.reduce((n, l) => n + l.lineTotal, 0),
         lines: { create: lines },
       },

@@ -1,6 +1,6 @@
 {
  "version": 1,
- "note": "Shared pricing test vectors: server/src/lib/pricing.js, client/src/lib/pricing.js and android core Pricing.kt must all produce exactly these results. Money in centavos.",
+ "note": "Shared pricing test vectors: server/src/lib/pricing.js, client/src/lib/pricing.js and android core Pricing.kt must all produce exactly these results. Money in centavos. \"discounts\": order discount = round half up of subtotal × pct / 100 (integer: (subtotal*pct + 50) / 100), taken off the order total after pack pricing (0.15).",
  "cases": [
   {
    "name": "no packs",
@@ -828,6 +828,92 @@
     ]
    },
    "upsell": null
+  }
+ ],
+ "discounts": [
+  {
+   "subtotal": 0,
+   "pct": 10,
+   "discount": 0,
+   "total": 0
+  },
+  {
+   "subtotal": 100,
+   "pct": 5,
+   "discount": 5,
+   "total": 95
+  },
+  {
+   "subtotal": 199,
+   "pct": 5,
+   "discount": 10,
+   "total": 189
+  },
+  {
+   "subtotal": 110,
+   "pct": 5,
+   "discount": 6,
+   "total": 104
+  },
+  {
+   "subtotal": 45,
+   "pct": 10,
+   "discount": 5,
+   "total": 40
+  },
+  {
+   "subtotal": 3,
+   "pct": 20,
+   "discount": 1,
+   "total": 2
+  },
+  {
+   "subtotal": 1,
+   "pct": 20,
+   "discount": 0,
+   "total": 1
+  },
+  {
+   "subtotal": 999,
+   "pct": 10,
+   "discount": 100,
+   "total": 899
+  },
+  {
+   "subtotal": 290000,
+   "pct": 20,
+   "discount": 58000,
+   "total": 232000
+  },
+  {
+   "subtotal": 1234567,
+   "pct": 20,
+   "discount": 246913,
+   "total": 987654
+  },
+  {
+   "subtotal": 5549,
+   "pct": 10,
+   "discount": 555,
+   "total": 4994
+  },
+  {
+   "subtotal": 12345,
+   "pct": 5,
+   "discount": 617,
+   "total": 11728
+  },
+  {
+   "subtotal": 2500,
+   "pct": 20,
+   "discount": 500,
+   "total": 2000
+  },
+  {
+   "subtotal": 7,
+   "pct": 10,
+   "discount": 1,
+   "total": 6
   }
  ]
 }

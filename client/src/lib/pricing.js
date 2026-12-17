@@ -83,6 +83,14 @@ export function suggestUpsell(qty, retail, packs = []) {
 }
 
 // "1 × Sack (50 kg) + 3 kg" style summary for receipts and reports.
+// Order discount (0.15): pct % of the subtotal, rounded half up to the centavo, taken off the whole order after
+// pack pricing. Same integer formula as server lib/pricing.js and android Pricing.kt (docs/pricing-vectors.json).
+export function discountAmount(subtotal, pct) {
+  const s = Math.max(0, Math.floor(Number(subtotal) || 0));
+  const p = Math.max(0, Math.floor(Number(pct) || 0));
+  return Math.floor((s * p + 50) / 100);
+}
+
 export function describe(parts, unit = 'pc') {
   return parts.map((x) => (x.name ? `${x.count} × ${x.name} (${x.size} ${unit})` : `${x.count} ${unit}`)).join(' + ');
 }

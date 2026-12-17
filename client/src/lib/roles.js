@@ -9,6 +9,9 @@ export const CAN = {
   trucks: ['MANAGER', 'INVENTORY'],
   truckApprove: ['MANAGER'],
   storesMerge: ['MANAGER'],
+  orderApprove: ['MANAGER'],
+  receivables: ['MANAGER', 'INVENTORY'],
+  paymentVoid: ['MANAGER'],
   map: ['MANAGER'],
   visits: ['MANAGER', 'INVENTORY', 'CASHIER'],
   admin: ['MANAGER']

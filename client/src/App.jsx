@@ -15,6 +15,7 @@ import TruckDetail from './pages/TruckDetail';
 import EcosystemMap from './pages/EcosystemMap';
 import Help from './pages/Help';
 import Visits from './pages/Visits';
+import Receivables from './pages/Receivables';
 
 // Layout renders <Outlet/> inside the shell with the sidebar.
 export default function App() {
@@ -28,6 +29,7 @@ export default function App() {
         <Route path="items/new" element={<RequireAuth cap="items"><AddItem key="new" /></RequireAuth>} />
         <Route path="pos" element={<RequireAuth cap="pos"><Pos /></RequireAuth>} />
         <Route path="orders" element={<RequireAuth cap="orders"><Orders /></RequireAuth>} />
+        <Route path="receivables" element={<RequireAuth cap="receivables"><Receivables /></RequireAuth>} />
         <Route path="stores" element={<RequireAuth cap="stores"><Stores /></RequireAuth>} />
         <Route path="trucks" element={<RequireAuth cap="trucks"><Trucks /></RequireAuth>} />
         <Route path="trucks/:id" element={<RequireAuth cap="trucks"><TruckDetail /></RequireAuth>} />

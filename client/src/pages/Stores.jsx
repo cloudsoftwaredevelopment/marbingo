@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import api, { apiError } from '../lib/api';
 import { num, peso, pesoWhole, orderTotal } from '../lib/format';
 import { matchReasons, personName } from '../lib/stores';
@@ -233,10 +233,15 @@ function Detail({ id, onChanged, onOpen, onMerged }) {
       )}
       {canMerge && <MergeBox d={d} suggestions={d.matches || []} onMerged={onMerged} />}
       <div className="grid-fit" style={{ '--min': '140px' }}>
-        {[['Orders', num(t.orderCount)], ['Pending', num(t.pendingCount)], ['Total delivered', pesoWhole(t.totalDelivered)]].map(([k, v]) => (
-          <div key={k} className="margin-box"><span className="t">{k}</span><span className="v">{v}</span></div>
+        {[['Orders', num(t.orderCount)], ['Pending', num(t.pendingCount)], ['Total delivered', pesoWhole(t.totalDelivered)],
+          ...(t.balanceDue !== undefined ? [['Balance due', pesoWhole(t.balanceDue)], ['Overdue', t.overdueCount ? `${pesoWhole(t.overdueAmount)} (${num(t.overdueCount)})` : 'None']] : []),
+        ].map(([k, v]) => (
+          <div key={k} className="margin-box"><span className="t">{k}</span><span className="v" style={k === 'Overdue' && t.overdueCount ? { color: 'var(--danger-strong)' } : undefined}>{v}</span></div>
         ))}
       </div>
+      {t.balanceDue > 0 && can(user, 'receivables') && (
+        <p style={{ margin: 0, fontSize: 14 }}><Link to={`/receivables?customerId=${d.customer.id}`}>See this store's unpaid invoices</Link></p>
+      )}
       <form onSubmit={save} noValidate style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <StoreFields f={f} set={set} fe={fe} prefix="e-" />
         <label style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, fontSize: 15, fontWeight: 500 }}>
@@ -330,7 +335,9 @@ export default function Stores() {
   const [showInactive, setShowInactive] = useState(false);
   const [list, setList] = useState(null);
   const [failure, setFailure] = useState('');
-  const [sel, setSel] = useState(null);
+  // ?id=12 opens that store (links from Receivables).
+  const [sp] = useSearchParams();
+  const [sel, setSel] = useState(() => Number(sp.get('id')) || null);
   const [detailKey, setDetailKey] = useState(0);
   const [adding, setAdding] = useState(false);
   const [reviewing, setReviewing] = useState(false);
