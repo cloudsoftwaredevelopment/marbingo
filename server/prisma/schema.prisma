@@ -72,6 +72,11 @@ model User {
   tokenVersion            Int             @default(0) @map("token_version")
   /// When the agent acknowledged the work-hours location tracking notice (Data Privacy Act).
   trackingConsentAt       DateTime?       @map("tracking_consent_at") @db.Timestamptz
+  /// The tablet app build this user last used (X-App-Version-* headers, app 0.16+; lib/appVersion.js). Null = never reported.
+  appVersionCode          Int?            @map("app_version_code")
+  appVersionName          String?         @map("app_version_name")
+  appDevice               String?         @map("app_device")
+  appSeenAt               DateTime?       @map("app_seen_at") @db.Timestamptz
   createdAt               DateTime        @default(now()) @map("created_at") @db.Timestamptz
   itemsCreated            Item[]
   sales                   Sale[]

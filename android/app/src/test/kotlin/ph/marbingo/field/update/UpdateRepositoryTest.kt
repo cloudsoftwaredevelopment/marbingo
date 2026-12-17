@@ -41,9 +41,14 @@ class UpdateRepositoryTest {
     }
     @After fun tearDown() { server.shutdown() }
 
+    private val offered = mutableListOf<Int>()
+
     private fun repo(current: Int = 6): UpdateRepositoryImpl {
         val base = server.url("/").toString()
-        return UpdateRepositoryImpl(ApiClient.create(base, InMemoryTokenStore()), OkHttpClient(), base, dir, current, platform, now = { clock })
+        return UpdateRepositoryImpl(
+            ApiClient.create(base, InMemoryTokenStore()), OkHttpClient(), base, dir, current, platform, now = { clock },
+            onOffer = { offered += it.versionCode },
+        )
     }
 
     private fun manifest(code: Int = 7, min: Int = 0, sha: String = apkSha, size: Long = apk.size.toLong()) =
@@ -172,11 +177,116 @@ class UpdateRepositoryTest {
         assertEquals("Not enough free storage to install the update.", (r.state.value as UpdateState.Failed).message)
     }
 
-    @Test fun cleanStaleRemovesOldAndPartialDownloads() {
+    @Test fun cleanStaleRemovesOldDownloadsAndKeepsNewerOnes() {
         dir.mkdirs()
-        File(dir, "5.apk").writeText("x"); File(dir, "6.apk").writeText("x"); File(dir, "7.apk").writeText("x"); File(dir, "7.apk.part").writeText("x")
+        listOf("5.apk", "6.apk", "6.apk.part", "7.apk", "7.apk.part", "junk").forEach { File(dir, it).writeText("x") }
         repo(current = 6).cleanStale()
-        assertEquals(listOf("7.apk"), dir.list()!!.toList())
+        assertEquals(listOf("7.apk", "7.apk.part"), dir.list()!!.sorted()) // a newer partial download is resumed later
+    }
+
+    // ---- background download (0.16) ----
+
+    @Test fun checkSchedulesBackgroundDownloadThenInstallReusesIt() = runBlocking {
+        server.enqueue(manifest())
+        server.enqueue(apkResponse())
+        val r = repo()
+        r.check(force = true)
+        assertEquals(listOf(7), offered)
+        assertTrue(r.prefetch())
+        assertEquals(UpdateState.Downloaded, r.state.value)
+        assertNotNull(r.offer.value)
+        assertTrue(platform.installed.isEmpty()) // nothing installs without the user's tap
+
+        r.downloadAndInstall()
+        assertEquals(UpdateState.ReadyToInstall, r.state.value)
+        assertEquals(apkSha, UpdateRepositoryImpl.sha256(platform.installed.single()))
+        assertEquals(2, server.requestCount) // manifest + one download
+    }
+
+    @Test fun finishedDownloadSurvivesRestartAndIsNotScheduledAgain() = runBlocking {
+        server.enqueue(manifest())
+        server.enqueue(apkResponse())
+        repo().apply { check(force = true); assertTrue(prefetch()) }
+        offered.clear()
+
+        server.enqueue(manifest())
+        val again = repo() // new process, same cache dir
+        again.cleanStale()
+        again.check()
+        assertEquals(UpdateState.Downloaded, again.state.value)
+        assertTrue(offered.isEmpty())
+        assertTrue(again.prefetch())
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test fun requiredUpdateIsDownloadedToo() = runBlocking {
+        server.enqueue(manifest(code = 8, min = 7))
+        server.enqueue(apkResponse())
+        val r = repo()
+        r.check()
+        assertTrue(r.offer.value!!.required)
+        assertTrue(r.prefetch())
+        assertEquals(UpdateState.Downloaded, r.state.value)
+    }
+
+    @Test fun resumesPartialDownloadWithRange() = runBlocking {
+        dir.mkdirs()
+        File(dir, "7.apk.part").writeBytes(apk.copyOfRange(0, 50_000))
+        server.enqueue(manifest())
+        server.enqueue(
+            MockResponse().setResponseCode(206)
+                .setHeader("Content-Range", "bytes 50000-${apk.size - 1}/${apk.size}")
+                .setBody(Buffer().write(apk.copyOfRange(50_000, apk.size))),
+        )
+        val r = repo()
+        r.check()
+        assertTrue(r.prefetch())
+        server.takeRequest()
+        assertEquals("bytes=50000-", server.takeRequest().getHeader("Range"))
+        assertEquals(UpdateState.Downloaded, r.state.value)
+        assertEquals(apkSha, UpdateRepositoryImpl.sha256(File(dir, "7.apk")))
+        assertFalse(File(dir, "7.apk.part").exists())
+    }
+
+    @Test fun serverIgnoringRangeStartsOver() = runBlocking {
+        dir.mkdirs()
+        File(dir, "7.apk.part").writeBytes(ByteArray(50_000) { 9 }) // wrong bytes: must not be kept
+        server.enqueue(manifest())
+        server.enqueue(apkResponse()) // 200 with the whole file
+        val r = repo()
+        r.check()
+        assertTrue(r.prefetch())
+        assertEquals(apkSha, UpdateRepositoryImpl.sha256(File(dir, "7.apk")))
+    }
+
+    @Test fun corruptPartialIsDiscardedAfterResume() = runBlocking {
+        dir.mkdirs()
+        File(dir, "7.apk.part").writeBytes(ByteArray(50_000) { 9 })
+        server.enqueue(manifest())
+        server.enqueue(
+            MockResponse().setResponseCode(206)
+                .setHeader("Content-Range", "bytes 50000-${apk.size - 1}/${apk.size}")
+                .setBody(Buffer().write(apk.copyOfRange(50_000, apk.size))),
+        )
+        val r = repo()
+        r.check()
+        assertFalse(r.prefetch()) // checksum fails: retry later from scratch
+        assertTrue(dir.list()!!.isEmpty())
+        assertTrue(r.state.value is UpdateState.Available)
+    }
+
+    @Test fun failedBackgroundDownloadIsQuiet() = runBlocking {
+        server.enqueue(manifest())
+        server.enqueue(MockResponse().setResponseCode(503))
+        val r = repo()
+        r.check()
+        assertFalse(r.prefetch())
+        assertTrue(r.state.value is UpdateState.Available) // the Update button still works; no error shown
+    }
+
+    @Test fun prefetchWithNothingOnOfferIsDone() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(204))
+        assertTrue(repo().prefetch())
     }
 
     @Test fun resolvesRelativeUrlsAgainstBase() {

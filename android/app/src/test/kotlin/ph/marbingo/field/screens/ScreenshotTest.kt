@@ -448,6 +448,26 @@ class ScreenshotTest {
         shot("33-update-required-downloading")
     }
 
+    @Test fun updateDownloadedInBackgroundNeedsOneTap() {
+        assumeTrue(dir != null)
+        val update = FakeUpdate(offer).apply { current.value = UpdateState.Downloaded }
+        rule.setContent { FieldApp(depsOverride = FakeDeps(update = update)) }
+        rule.onNodeWithText("Update ready to install — v0.7").assertExists()
+        shot("63-home-update-ready")
+        rule.onNodeWithText("Install").performClick()
+        assertEquals(1, update.installs)
+    }
+
+    @Test fun updateRequiredAlreadyDownloaded() {
+        assumeTrue(dir != null)
+        val update = FakeUpdate(mandatory).apply { current.value = UpdateState.Downloaded }
+        rule.setContent { FieldApp(depsOverride = FakeDeps(update = update)) }
+        rule.onNodeWithText("Update required").assertExists()
+        shot("64-update-required-ready")
+        rule.onNodeWithText("Install").performClick()
+        assertEquals(1, update.installs)
+    }
+
     @Test fun signInUpdateBannerAndSettingsCard() {
         assumeTrue(dir != null)
         val signedOut = FakeDeps(auth = FakeAuth(initial = null), update = FakeUpdate(offer))

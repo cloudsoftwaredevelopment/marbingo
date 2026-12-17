@@ -25,6 +25,8 @@ sealed interface UpdateState {
     data class Available(val info: UpdateInfo, val required: Boolean) : UpdateState
     /** [progress] is 0..1. */
     data class Downloading(val progress: Float) : UpdateState
+    /** Downloaded and verified in the background (0.16+); waiting for the user to tap Install. */
+    data object Downloaded : UpdateState
     /** Downloaded and verified; the system installer has been (or is about to be) started. */
     data object ReadyToInstall : UpdateState
     /** The user must allow installs from this app in system settings first. */

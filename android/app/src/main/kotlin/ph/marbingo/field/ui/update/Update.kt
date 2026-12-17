@@ -23,6 +23,7 @@ fun updateStatusText(state: UpdateState): String = when (state) {
     UpdateState.UpToDate -> "You have the latest version."
     is UpdateState.Available -> "Version ${state.info.versionName} is available."
     is UpdateState.Downloading -> "Downloading… ${(state.progress * 100).toInt()}%"
+    UpdateState.Downloaded -> "Update downloaded. Tap Install."
     UpdateState.ReadyToInstall -> "Installing… confirm on the screen if asked."
     UpdateState.NeedsPermission -> "Allow installs from Marbingo Field to continue."
     is UpdateState.Failed -> state.message
@@ -51,7 +52,11 @@ fun UpdateBanner(
     MbCard(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = Mb.Accent)
-            Text("Update available — v${offer.info.versionName}", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (state == UpdateState.Downloaded) "Update ready to install — v${offer.info.versionName}"
+                else "Update available — v${offer.info.versionName}",
+                style = MaterialTheme.typography.titleMedium,
+            )
         }
         if (offer.info.notes.isNotBlank()) {
             Spacer(Modifier.height(6.dp))
@@ -76,6 +81,13 @@ fun UpdateAction(state: UpdateState, onUpdate: () -> Unit, onOpenSettings: () ->
             UpdateState.ReadyToInstall -> {
                 LinearProgressIndicator(Modifier.fillMaxWidth(), color = Mb.Accent, trackColor = Mb.LineSoft)
                 Text("Installing… confirm on the screen if asked.", style = MaterialTheme.typography.bodySmall, color = Mb.Muted)
+            }
+            UpdateState.Downloaded -> {
+                Text(
+                    "Downloaded and checked. Installing takes about a minute; the app closes and opens again.",
+                    style = MaterialTheme.typography.bodySmall, color = Mb.Muted,
+                )
+                PrimaryButton("Install", onUpdate, Modifier.fillMaxWidth())
             }
             UpdateState.NeedsPermission -> {
                 Text(

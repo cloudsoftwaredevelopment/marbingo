@@ -110,8 +110,10 @@ An AGENT can only sign out of the tablet app with a one-time code from a manager
     "last": { "recordedAt", "lat", "lng", "accuracy", "speed", "battery" } | null,
     "todayStops": 4, "todayDistanceM": 18250,
     "alert": { "kind": "data", "since": "…", "detail": null } | null,   // most serious open device-log gap (not signal), at any hour
-    "todayNoLocationS": 0, "todayOfflineS": 600 } ]
+    "todayNoLocationS": 0, "todayOfflineS": 600,
+    "app": { "versionCode": 16, "versionName": "0.16-staging", "device": "Samsung SM-T225, Android 13", "seenAt": "…" } | null } ]
 ```
+`app` is the tablet build the agent last used (see field-api.md → App version and updates); null until a 0.16+ app calls in.
 `session` is set while the agent's last session event is a `signed_out` (any age). The status is then `signed_out`, even with points from the last 5 minutes (the final upload), unless a point was recorded more than 2 min after the sign-out (another session is still tracking).
 The web map reloads it on every stream `ready`, and also polls it every 60 s while the stream is connected (30 s otherwise).
 

@@ -110,6 +110,20 @@ An agent may ask for an order **discount** of 5, 10 or 20% and/or **payment term
 - `POST /api/receivables/payments/:id/void` (MANAGER) `{ reason }` → `{ invoice }`. Never deletes; a voided payment no longer counts. 409 if already voided.
 - `GET /api/customers/:id` → `totals` also has `balanceDue, overdueAmount, overdueCount, openCount` for office staff. `GET /api/reports/sales` → `totals.discounts`.
 
+## App version and updates (0.16)
+
+- **Every API call** from the app (0.16+) carries `X-App-Version-Code: 16`, `X-App-Version-Name: 0.16-staging`,
+  `X-App-Device: Samsung SM-T225, Android 13` and `User-Agent: MarbingoField/0.16-staging (16; Samsung SM-T225, Android 13)`
+  (printable ASCII only, `core/.../net/ClientInfo.kt`).
+- `authenticate()` keeps the latest on the user (`users.app_version_code/_name`, `app_device`, `app_seen_at`; at most one write
+  per user every 10 min unless the build or tablet changed; `server/src/lib/appVersion.js`). Users come back with
+  `appVersionCode, appVersionName, appDevice, appSeenAt` (Admin → Users **Tablet app** column, compared with
+  `GET /api/app/latest`), and `/api/tracking/live` rows with `app`.
+- Updates: the app checks `GET /api/app/latest` on start, after each sync (≤ every 30 min) and from Settings. When a newer build
+  is offered it **downloads it in the background** (`UpdateDownloadWorker`, any network, resumes with `Range`, verifies size +
+  SHA-256), then the banner or the "Update required" screen shows **Install** (one tap). With
+  `UPDATE_PACKAGES_WITHOUT_USER_ACTION`, Android 12+ may skip its own prompt once the app has updated itself.
+
 ## Items (changes)
 
 `POST/PUT /api/items` accept `packs` (see docs/pricing.md). The old `wholesale` field is gone.

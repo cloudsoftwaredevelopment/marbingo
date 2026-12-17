@@ -117,8 +117,10 @@ interface UpdateRepository {
     val offer: StateFlow<UpdateState.Available?>
     /** [force] = user pressed "Check for updates"; automatic checks (start, after sync) are throttled to once per 30 min and fail quietly. */
     suspend fun check(force: Boolean = false)
-    /** Downloads, verifies and hands the APK to the system installer. */
+    /** Downloads, verifies and hands the APK to the system installer (reuses a finished background download). */
     suspend fun downloadAndInstall()
+    /** Background download of the offered APK (state [UpdateState.Downloaded] when done). True = nothing more to do, false = retry later. */
+    suspend fun prefetch(): Boolean
     /** Opens the system screen where the user allows installs from this app. */
     fun openInstallSettings()
     /** Call on resume: continues the install once the user has granted the permission. */

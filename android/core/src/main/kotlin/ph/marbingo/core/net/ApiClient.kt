@@ -22,14 +22,16 @@ object ApiClient {
 
     val moshi: Moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
 
-    fun create(baseUrl: String, store: TokenStore): MarbingoApi =
-        retrofit(baseUrl, okHttpClient(baseUrl, store)).create(MarbingoApi::class.java)
+    /** [client]: the app build and tablet, sent with every call (0.16+); null in tests. */
+    fun create(baseUrl: String, store: TokenStore, client: ClientInfo? = null): MarbingoApi =
+        retrofit(baseUrl, okHttpClient(baseUrl, store, client)).create(MarbingoApi::class.java)
 
-    fun okHttpClient(baseUrl: String, store: TokenStore): OkHttpClient =
+    fun okHttpClient(baseUrl: String, store: TokenStore, client: ClientInfo? = null): OkHttpClient =
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .apply { if (client != null) addInterceptor(ClientInfoInterceptor(client)) }
             .addInterceptor(UploadTimeoutInterceptor())
             .addInterceptor(AuthInterceptor(store))
             .authenticator(RefreshAuthenticator(baseUrl, store))

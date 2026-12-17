@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const prisma = require('../db');
+const { noteAppVersion } = require('../lib/appVersion');
 
 // Verifies the Bearer access token and loads the user onto req.user.
 async function authenticate(req, res, next) {
@@ -14,6 +15,8 @@ async function authenticate(req, res, next) {
     req.user = user;
     req.tokenExp = payload.exp ? payload.exp * 1000 : null;
     req.tokenTv = payload.tv || 0;
+    // Tablet app 0.16+ names its build on every call: keep the user's latest (never blocks or fails the request).
+    if (req.headers['x-app-version-code']) noteAppVersion(prisma, user, req.headers).catch(() => {});
     next();
   } catch {
     res.status(401).json({ error: 'Session expired.' });

@@ -10,6 +10,7 @@ const C = require('../lib/signOutCode');
 const { matchTrack } = require('../lib/osrm');
 const { hub, buildPointsPayload, createStreamHandler } = require('../lib/liveHub');
 const { recomputeAgentDay } = require('../lib/stopRecompute');
+const { appRef } = require('../lib/appVersion');
 
 router.use(authenticate);
 
@@ -232,6 +233,7 @@ router.get('/live', manager, wrap(async (req, res) => {
       alert: D.currentAlert(events),
       todayNoLocationS: log.summary.noLocationS,
       todayOfflineS: log.summary.offlineS,
+      app: appRef(a), // tablet app build last reported (0.16+), null before that
     });
   }
   const names = await userNames([...issuerIds]);
