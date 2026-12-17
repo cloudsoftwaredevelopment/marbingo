@@ -6,6 +6,7 @@ const { authenticate, requireRole } = require('../middleware/auth');
 const { fail, wrap, idParam } = require('../lib/http');
 const { visitPhotoUpload } = require('../lib/upload');
 const { upsertCustomers } = require('../lib/customerSync');
+const { storeIdFor } = require('../lib/customerMerge');
 const { MAX_PHOTOS, isUuid, validateVisit, validatePhotoMeta, dayRange } = require('../lib/visits');
 const { photoUrl, verify } = require('../lib/signedUrl');
 const { absPath, saveVisitPhoto, removeFiles } = require('../lib/privateStore');
@@ -94,9 +95,7 @@ router.post('/batch', field, wrap(async (req, res) => {
       results.push({ clientUuid, ok: true, visit: { id: existing.id } });
       continue;
     }
-    let customerId = r.customerClientUuid ? customerIds.get(r.customerClientUuid) : null;
-    if (!customerId && r.customerClientUuid) customerId = (await prisma.customer.findUnique({ where: { clientUuid: r.customerClientUuid } }))?.id;
-    if (!customerId && r.customerId) customerId = (await prisma.customer.findUnique({ where: { id: r.customerId } }))?.id;
+    const customerId = await storeIdFor(r, customerIds); // follows merges
     if (!customerId) { results.push({ clientUuid, ok: false, error: 'Unknown store.' }); continue; }
     try {
       const v = await prisma.visit.create({ data: { ...r.data, agentId: req.user.id, customerId } });

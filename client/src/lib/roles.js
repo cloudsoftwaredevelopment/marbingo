@@ -8,6 +8,7 @@ export const CAN = {
   stores: ['MANAGER', 'INVENTORY'],
   trucks: ['MANAGER', 'INVENTORY'],
   truckApprove: ['MANAGER'],
+  storesMerge: ['MANAGER'],
   map: ['MANAGER'],
   visits: ['MANAGER', 'INVENTORY', 'CASHIER'],
   admin: ['MANAGER']

@@ -87,10 +87,33 @@ const shapeOrder = (o) => ({
   })),
 });
 
+// Another agent's order as store history on a tablet (sync `storeOrders`): no notes, pricing or breakdowns.
+const storeOrderInclude = {
+  customer: { select: { id: true, clientUuid: true, name: true } },
+  agent: { select: { id: true, firstName: true, lastName: true } },
+  lines: { include: { item: { select: { name: true, unit: true } } }, orderBy: { id: 'asc' } },
+};
+
+const shapeStoreOrder = (o) => ({
+  id: o.id,
+  clientUuid: o.clientUuid,
+  status: o.status,
+  customer: { id: o.customer.id, clientUuid: o.customer.clientUuid, name: o.customer.name },
+  agent: userRef(o.agent),
+  orderedAt: o.orderedAt,
+  deliveredAt: o.deliveredAt,
+  updatedAt: o.updatedAt,
+  total: o.total,
+  lines: o.lines.map((l) => ({
+    itemId: l.itemId, name: l.item.name, unit: l.item.unit, qty: l.qty, deliveredQty: l.deliveredQty, lineTotal: l.lineTotal,
+  })),
+});
+
 const shapeCustomer = (c) => ({
   id: c.id, clientUuid: c.clientUuid, name: c.name, ownerName: c.ownerName, phone: c.phone,
   address: c.address, notes: c.notes, active: c.active,
   lat: c.lat, lng: c.lng, locationSource: c.locationSource, locationAccuracy: c.locationAccuracy, locatedAt: c.locatedAt,
+  mergedIntoId: c.mergedIntoId ?? null,
   createdAt: c.createdAt, updatedAt: c.updatedAt,
 });
 
@@ -121,4 +144,7 @@ function parseLocation(b, user) {
   };
 }
 
-module.exports = { parseLocation, priceLine, mergeLines, deliveryQuantities, parseDate, orderInclude, shapeOrder, shapeCustomer };
+module.exports = {
+  parseLocation, priceLine, mergeLines, deliveryQuantities, parseDate, orderInclude, shapeOrder, shapeCustomer,
+  storeOrderInclude, shapeStoreOrder,
+};

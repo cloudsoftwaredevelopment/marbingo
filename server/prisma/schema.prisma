@@ -67,6 +67,8 @@ model User {
   deviceEvents            DeviceEvent[]
   stops                   AgentStop[]
   locatedStores           Customer[]      @relation("CustomerLocatedBy")
+  mergedStores            Customer[]      @relation("CustomerMergedBy")
+  storePairsMarked        StoreDistinct[]
   truck                   Truck?
   truckPeriodsOpened      TruckPeriod[]   @relation("PeriodOpenedBy")
   truckPeriodsClosed      TruckPeriod[]   @relation("PeriodClosedBy")
@@ -198,11 +200,38 @@ model Customer {
   createdBy        User?           @relation("CustomerCreatedBy", fields: [createdById], references: [id])
   createdAt        DateTime        @default(now()) @map("created_at") @db.Timestamptz
   updatedAt        DateTime        @updatedAt @map("updated_at") @db.Timestamptz
+  /// Set when office staff merged this duplicate into another store (lib/customerMerge.js). The store is
+  /// then inactive, its orders/visits/sales/stops belong to the target, and store lookups follow this link.
+  mergedIntoId     Int?            @map("merged_into_id")
+  mergedInto       Customer?       @relation("CustomerMergedInto", fields: [mergedIntoId], references: [id])
+  mergedFrom       Customer[]      @relation("CustomerMergedInto")
+  mergedAt         DateTime?       @map("merged_at") @db.Timestamptz
+  mergedById       Int?            @map("merged_by")
+  mergedBy         User?           @relation("CustomerMergedBy", fields: [mergedById], references: [id])
   orders           Order[]
   sales            Sale[]
+  distinctAsA      StoreDistinct[] @relation("StoreDistinctA")
+  distinctAsB      StoreDistinct[] @relation("StoreDistinctB")
 
   @@index([updatedAt])
+  @@index([mergedIntoId])
   @@map("customers")
+}
+
+/// Office staff said these two stores are different shops, so the pair stays off the Review list's possible
+/// duplicates (lib/storeMatch.js). aId is always the lower id.
+model StoreDistinct {
+  id        Int      @id @default(autoincrement())
+  aId       Int      @map("a_id")
+  a         Customer @relation("StoreDistinctA", fields: [aId], references: [id], onDelete: Cascade)
+  bId       Int      @map("b_id")
+  b         Customer @relation("StoreDistinctB", fields: [bId], references: [id], onDelete: Cascade)
+  byId      Int      @map("by_id")
+  by        User     @relation(fields: [byId], references: [id])
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([aId, bId])
+  @@map("store_distinct_pairs")
 }
 
 /// Field order taken by an agent; becomes a Sale (and moves stock) only when delivered.
@@ -232,6 +261,7 @@ model Order {
 
   @@index([status, orderedAt])
   @@index([agentId, updatedAt])
+  @@index([customerId, orderedAt])
   @@index([visitClientUuid])
   @@map("orders")
 }

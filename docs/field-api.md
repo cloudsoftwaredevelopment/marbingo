@@ -15,6 +15,7 @@ Shared by the backend, the web dashboard and the Android app. All money is **int
 // Customer (store)
 { "id": 3, "clientUuid": "6f1c…", "name": "Aling Nena Store", "ownerName": "Nena Bautista",
   "phone": "0917…", "address": "Brgy. Bantayan, Dumaguete City", "notes": null, "active": true,
+  "mergedIntoId": null,                  // id of the store it was merged into (then active is false)
   "createdAt": "…", "updatedAt": "…" }
 
 // Order
@@ -36,7 +37,16 @@ Shared by the backend, the web dashboard and the Android app. All money is **int
   "items": [Item], "categories": [{ "id", "name" }],
   "customers": [Customer],           // active and inactive, changed since `since`
   "orders": [Order],                 // the caller's own orders changed since `since` (MANAGER: all)
+  "storeOrders": [StoreOrder],       // AGENT only (MANAGER: []): other agents' orders, store history (0.14+)
   "truck": Truck | null }            // AGENT assigned to an active truck, else null — see docs/truck-api.md
+
+// StoreOrder: another agent's order, read-only on the tablet. Only the newest 10 per store from the last
+// 180 days are sent (and changed since `since`); the tablet prunes to the same limits.
+{ "id": 40, "clientUuid": "…", "status": "delivered",
+  "customer": { "id": 3, "clientUuid": "6f1c…", "name": "Aling Nena Store" },
+  "agent": { "id": 9, "firstName": "Lito", "lastName": "Cruz" },
+  "orderedAt": "…", "deliveredAt": "…", "updatedAt": "…", "total": 112000,
+  "lines": [ { "itemId": 1, "name": "Jasmine rice, 1 kg", "unit": "pc", "qty": 20, "deliveredQty": 20, "lineTotal": 112000 } ] }
 ```
 Rows are those with `updatedAt > since`. Categories are always returned in full. `truck` (`{id, name, plate, driverName, period, stock:[{itemId, qty}]}`) is sent in full on every pull. Truck agents also sell from the truck via `POST /api/truck-sales/batch` — contract in `docs/truck-api.md`.
 
@@ -45,7 +55,14 @@ Rows are those with `updatedAt > since`. Categories are always returned in full.
 - `GET /api/customers?q=` (any authenticated user except CASHIER) → `[Customer & { orderCount, totalDelivered }]`, active only unless `?all=1`, sorted by name.
 - `GET /api/customers/:id` → `{ customer: Customer, orders: [Order], totals: { orderCount, pendingCount, totalDelivered } }`.
 - `POST /api/customers` (AGENT, MANAGER, INVENTORY) `{clientUuid?, name, ownerName?, phone?, address?, notes?}`. This is an idempotent upsert: if `clientUuid` already exists, the response is the existing customer with 200. Otherwise the server creates one and returns 201 `{ customer }`. `name` is required (`fields.name: "Enter the store name."`).
-- `PUT /api/customers/:id` (MANAGER, INVENTORY, or the AGENT who created it) with partial fields plus `active` → `{ customer }`.
+- `PUT /api/customers/:id` (MANAGER, INVENTORY, or the AGENT who created it) with partial fields plus `active` → `{ customer }`. A merged store can't be made active again (400).
+- `GET /api/customers/:id` also returns `mergedInto` (`{id, name, at, by}` or null) and, for MANAGER/INVENTORY, `matches`: up to 5 possible duplicates `[{ customer, name: 'same'|'similar'|null, phone, distanceM }]`.
+
+### Duplicate stores (0.14)
+Matching rules live in `server/src/lib/storeMatch.js` and the tablet's `core/.../stores/StoreMatch.kt`; both pass `docs/store-match-vectors.json`. A **similar name** ignores case, accents, punctuation, possessive *'s*, word order, one typo in longer words and filler words (store, sari-sari, tindahan, aling, mang…); a **same phone** compares the last 10 digits. The tablet also offers stores pinned within 75 m before saving a new one.
+- `GET /api/customers/review?days=14` (MANAGER, INVENTORY) → `{ days, newStores: [Customer & {createdBy, matchCount}], duplicates: [{a, b, name, phone, distanceM}], duplicateCount }`. Pairs need a similar name or the same phone (closeness alone is not enough); pairs marked as different shops are left out.
+- `POST /api/customers/:id/distinct` (MANAGER, INVENTORY) `{ otherId }` → `{ ok }`: "not the same shop", stored in `store_distinct_pairs`.
+- `POST /api/customers/:id/merge` (MANAGER) `{ intoId }` → `{ customer: kept, moved: {orders, visits, sales, stops} }`. One transaction (`lib/customerMerge.js`): orders (with `updatedAt` bumped so tablets re-pull them), visits, sales and GPS stops move to the kept store; it gets the duplicate's details it is missing; the duplicate becomes inactive with `mergedIntoId`. Orders, visits and truck sales that tablets still send for the duplicate land on the kept store. Running it again for the same pair moves anything that arrived meanwhile.
 
 ## Orders
 

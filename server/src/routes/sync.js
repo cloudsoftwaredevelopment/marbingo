@@ -1,16 +1,36 @@
 const router = require('express').Router();
+const { Prisma } = require('@prisma/client');
 const prisma = require('../db');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { fail, wrap } = require('../lib/http');
 const { ALWAYS_SCHEDULE } = require('../lib/tracking');
 const { packInclude, shapeItem } = require('../lib/packs');
-const { orderInclude, shapeOrder, shapeCustomer } = require('../lib/orders');
+const { orderInclude, shapeOrder, shapeCustomer, shapeStoreOrder, storeOrderInclude } = require('../lib/orders');
 
 router.use(authenticate);
 
 // Rows are stamped with their write time, not commit time, so a transaction still open during the
 // previous pull can commit with updatedAt < since. Re-send a window before `since`; device upserts are idempotent.
 const OVERLAP_MS = 5 * 60 * 1000;
+
+// Store history for an agent's tablet: other agents' orders, the newest HISTORY_PER_STORE per store from the
+// last HISTORY_DAYS, so a store's Orders tab shows them offline. The tablet keeps them read-only and prunes
+// to the same limits. `after` (or null for everything) is the incremental cut-off.
+const HISTORY_DAYS = 180;
+const HISTORY_PER_STORE = 10;
+async function storeOrdersFor(agentId, after, now) {
+  const from = new Date(now.getTime() - HISTORY_DAYS * 86400000);
+  const rows = await prisma.$queryRaw`
+    SELECT id FROM (
+      SELECT o.id, o.updated_at,
+             row_number() OVER (PARTITION BY o.customer_id ORDER BY o.ordered_at DESC, o.id DESC) AS rn
+      FROM orders o
+      WHERE o.agent_id <> ${agentId} AND o.ordered_at >= ${from}
+    ) t
+    WHERE rn <= ${HISTORY_PER_STORE} ${after ? Prisma.sql`AND updated_at > ${after}` : Prisma.empty}`;
+  if (!rows.length) return [];
+  return prisma.order.findMany({ where: { id: { in: rows.map((r) => r.id) } }, include: storeOrderInclude, orderBy: { id: 'asc' } });
+}
 
 router.get('/pull', requireRole('MANAGER', 'AGENT'), wrap(async (req, res) => {
   // Captured before the queries so rows changed mid-pull are picked up next time.
@@ -21,20 +41,22 @@ router.get('/pull', requireRole('MANAGER', 'AGENT'), wrap(async (req, res) => {
     if (Number.isNaN(since.getTime())) return fail(res, 400, 'since must be an ISO date.');
   }
   const changed = since ? { updatedAt: { gt: new Date(since.getTime() - OVERLAP_MS) } } : {};
-  const orderWhere = { ...changed, ...(req.user.role === 'AGENT' ? { agentId: req.user.id } : {}) };
 
-  const [items, categories, customers, orders, packTypes] = await Promise.all([
+  const isAgent = req.user.role === 'AGENT';
+  const [items, categories, customers, orders, packTypes, storeOrders] = await Promise.all([
     prisma.item.findMany({ where: changed, include: { category: { select: { name: true } }, ...packInclude }, orderBy: { id: 'asc' } }),
     prisma.category.findMany({ orderBy: { name: 'asc' } }),
     prisma.customer.findMany({ where: changed, orderBy: { id: 'asc' } }),
-    prisma.order.findMany({ where: orderWhere, include: orderInclude, orderBy: { id: 'asc' } }),
+    prisma.order.findMany({ where: { ...changed, ...(isAgent ? { agentId: req.user.id } : {}) }, include: orderInclude, orderBy: { id: 'asc' } }),
     prisma.packType.findMany({ where: { active: true }, orderBy: [{ sort: 'asc' }, { id: 'asc' }] }),
+    // Managers already get every order above.
+    isAgent ? storeOrdersFor(req.user.id, changed.updatedAt ? changed.updatedAt.gt : null, serverTime) : [],
   ]);
 
   // Truck agents (an AGENT assigned to an active truck) also get the truck's stock; everyone else null.
   // Always the full stock list (nonzero rows), never incremental: the tablet replaces its copy.
   let truck = null;
-  if (req.user.role === 'AGENT') {
+  if (isAgent) {
     const t = await prisma.truck.findUnique({ where: { agentId: req.user.id } });
     if (t && t.active) {
       const [period, stock] = await Promise.all([
@@ -64,6 +86,7 @@ router.get('/pull', requireRole('MANAGER', 'AGENT'), wrap(async (req, res) => {
     categories: categories.map((c) => ({ id: c.id, name: c.name })),
     customers: customers.map(shapeCustomer),
     orders: orders.map(shapeOrder),
+    storeOrders: storeOrders.map(shapeStoreOrder), // 0.14+: other agents' orders for store history (read-only)
   });
 }));
 
