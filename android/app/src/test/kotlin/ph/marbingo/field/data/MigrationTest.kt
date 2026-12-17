@@ -3,6 +3,9 @@ package ph.marbingo.field.data
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -15,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import ph.marbingo.field.data.db.*
 
 /**
- * Room schema 1 -> ... -> 6 (and from 2, 3) with queued work on the device. A v1 database is built by hand with the exact SQL Room
+ * Room schema 1 -> ... -> 7 (and from 2, 3, 6) with queued work on the device. A v1 database is built by hand with the exact SQL Room
  * generated for version 1 (exportSchema is off, so MigrationTestHelper has no JSON to read), filled, then opened by Room with MIGRATION_1_2.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -43,7 +46,7 @@ class MigrationTest {
 
     private fun open(): AppDatabase =
         Room.databaseBuilder(ctx, AppDatabase::class.java, name)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+            .addMigrations(*ALL_MIGRATIONS)
             .allowMainThreadQueries()
             .build().also { db = it }
 
@@ -100,7 +103,7 @@ class MigrationTest {
             columns("location_points"),
         )
         assertTrue(columns("tracking_meta").containsAll(listOf("scheduleDays", "consentAt", "consentSynced", "lastFixAt", "lastUploadAt")))
-        assertEquals(6, sql.version)
+        assertEquals(7, sql.version)
     }
 
     /** v6: visit tables exist, queued orders keep working and get a null visit link; visits/photos round-trip. */
@@ -127,6 +130,64 @@ class MigrationTest {
         assertEquals(1, d.visits().waitingPhotosNow())
     }
 
+    /**
+     * v7: a v6 (app 0.13) tablet keeps its queued work, gets the store history tables, and forgets its pull cursor once
+     * so the next sync brings 180 days of other agents' orders.
+     */
+    @Test fun v6ToV7AddsStoreHistoryAndForcesOneFullPull() = runBlocking {
+        createV1()
+        // Bring the hand-made v1 file to v6 with the real migrations, then give it a pull cursor like a 0.13 tablet has.
+        val v6 = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(ctx).name(name).callback(object : SupportSQLiteOpenHelper.Callback(6) {
+                override fun onCreate(db: SupportSQLiteDatabase) = error("the v1 file exists")
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                    listOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).forEach { it.migrate(db) }
+                }
+            }).build()
+        )
+        v6.writableDatabase.execSQL("UPDATE sync_meta SET since = '2026-12-16T00:00:00Z', lastSyncedAt = 9000 WHERE id = 1")
+        v6.writableDatabase.execSQL("INSERT INTO visits (clientUuid, customerClientUuid, storeName, startedAt, syncState, attempts) VALUES ('v-old', 'c-synced', 'Aling Nena', 4000, 'SYNCED', 0)")
+        v6.close()
+
+        val d = open() // runs MIGRATION_6_7 only; Room checks every table against the v7 entities
+        val meta = d.syncMeta().get()!!
+        assertNull(meta.since); assertEquals(9000L, meta.lastSyncedAt)
+        assertEquals("o-1", d.orders().pendingForPush().single().order.clientUuid)
+        assertEquals(7, d.openHelper.writableDatabase.version)
+
+        // Store history round-trip: replace, newest first, activity across own orders, others' orders and visits.
+        val so = d.storeOrders()
+        fun order(id: String, store: String, at: Long, status: String = "PENDING") =
+            StoreOrderEntity(id, at.toInt(), store, "S", status, at, null, 100, "Lito", at)
+        so.replace(order("x-1", "c-synced", 6000), listOf(StoreOrderLineEntity(orderClientUuid = "x-1", itemId = 1, name = "Rice 5kg", unit = "bag", qty = 2, deliveredQty = null, lineTotal = 100)))
+        so.replace(order("x-1", "c-synced", 6000), listOf(StoreOrderLineEntity(orderClientUuid = "x-1", itemId = 1, name = "Rice 5kg", unit = "bag", qty = 3, deliveredQty = null, lineTotal = 150)))
+        so.replace(order("x-2", "c-synced", 7000, "CANCELLED"), emptyList())
+        val hist = so.forStore("c-synced").first()
+        assertEquals(listOf("x-2", "x-1"), hist.map { it.order.clientUuid })
+        assertEquals(listOf(3), hist.last().lines.map { it.qty }) // replaced, not duplicated
+        val act = so.activity().first().associateBy { it.customerClientUuid }
+        assertEquals(6000L, act["c-synced"]!!.lastOrderAt) // the cancelled 7000 doesn't count
+        assertEquals(4000L, act["c-synced"]!!.lastVisitAt)
+        assertEquals(3000L, act["c-queued"]!!.lastOrderAt) // own queued order
+    }
+
+    /** Pruning keeps what the server still sends: the newest 10 per store, none older than the cutoff, no orphan lines. */
+    @Test fun storeHistoryPruning() = runBlocking {
+        val d = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).allowMainThreadQueries().build().also { db = it }
+        val so = d.storeOrders()
+        for (i in 1..12) so.replace(
+            StoreOrderEntity("a-$i", i, "store-a", "A", "PENDING", i * 1000L, null, 1, null, 0),
+            listOf(StoreOrderLineEntity(orderClientUuid = "a-$i", itemId = 1, name = "x", unit = null, qty = 1, deliveredQty = null, lineTotal = 1)),
+        )
+        so.replace(StoreOrderEntity("b-1", 99, "store-b", "B", "PENDING", 500L, null, 1, null, 0), emptyList())
+        so.replace(StoreOrderEntity("b-2", 98, "store-b", "B", "PENDING", 5000L, null, 1, null, 0), emptyList())
+        so.prune(cutoff = 1000L)
+        assertEquals((12 downTo 3).map { "a-$it" }, so.forStore("store-a").first().map { it.order.clientUuid })
+        assertEquals(listOf("b-2"), so.forStore("store-b").first().map { it.order.clientUuid })
+        val lines = d.openHelper.readableDatabase.query("SELECT COUNT(*) FROM store_order_lines").use { it.moveToFirst(); it.getInt(0) }
+        assertEquals(10, lines)
+    }
+
     private fun createV2() {
         val file = ctx.getDatabasePath(name).also { it.parentFile?.mkdirs() }
         val raw = SQLiteDatabase.openOrCreateDatabase(file, null)
@@ -148,7 +209,7 @@ class MigrationTest {
         createV2()
         val d = open()
         val sql = d.openHelper.writableDatabase
-        assertEquals(6, sql.version)
+        assertEquals(7, sql.version)
 
         // Queued and synced orders with their lines are untouched; breakdown columns start null.
         val queued = d.orders().pendingForPush().single()
@@ -204,7 +265,7 @@ class MigrationTest {
         createV3()
         val d = open()
         val sql = d.openHelper.writableDatabase
-        assertEquals(6, sql.version)
+        assertEquals(7, sql.version)
 
         // Nothing existing is touched (a destructive migration would have wiped these).
         val order = d.orders().pendingForPush().single()
@@ -213,7 +274,7 @@ class MigrationTest {
         assertEquals("Queued Store", d.customers().get("c-queued")!!.name); assertTrue(d.customers().get("c-queued")!!.dirty)
         assertEquals(7, d.customers().get("c-synced")!!.serverId)
         assertEquals("Sack", d.items().byId(1)!!.packs.single().name)
-        assertEquals("2026-10-25T00:00:00Z", d.syncMeta().get()!!.since) // v4 does not force a re-pull
+        assertNull(d.syncMeta().get()!!.since) // v4 kept the cursor; v7 clears it once for the store history
 
         fun columns(table: String): Set<String> = sql.query("PRAGMA table_info($table)").use { c ->
             buildSet { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name"))) }
@@ -241,7 +302,7 @@ class MigrationTest {
         val d = open()
         val sql = d.openHelper.writableDatabase
         assertEquals("o-1", d.orders().pendingForPush().single().order.clientUuid)
-        assertEquals("2026-10-25T00:00:00Z", d.syncMeta().get()!!.since)
+        assertNull(d.syncMeta().get()!!.since) // cleared by v7 (store history)
         fun columns(table: String): Set<String> = sql.query("PRAGMA table_info($table)").use { c ->
             buildSet { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name"))) }
         }

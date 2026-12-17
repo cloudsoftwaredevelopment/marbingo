@@ -2,6 +2,8 @@ package ph.marbingo.field.data
 
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import ph.marbingo.core.model.CancelRequest
 import ph.marbingo.core.net.ApiErrors
@@ -29,6 +31,16 @@ class OrderRepositoryImpl(
     override fun forStore(storeClientUuid: String): Flow<List<Order>> =
         db.orders().forStore(storeClientUuid).map { l -> l.map { it.toModel() } }
     override fun observe(clientUuid: String): Flow<Order?> = db.orders().observe(clientUuid).map { it?.toModel() }
+
+    override fun storeHistory(storeClientUuid: String): Flow<List<Order>> =
+        combine(db.orders().forStore(storeClientUuid), db.storeOrders().forStore(storeClientUuid)) { mine, others ->
+            val own = mine.map { it.toModel() }
+            val ids = own.mapTo(HashSet()) { it.clientUuid }
+            (own + others.filter { it.order.clientUuid !in ids }.map { it.toModel() }).sortedByDescending { it.orderedAt }
+        }
+
+    override suspend fun anyOrder(clientUuid: String): Order? =
+        db.orders().observe(clientUuid).first()?.toModel() ?: db.storeOrders().get(clientUuid)?.toModel()
 
     override suspend fun place(storeClientUuid: String, lines: List<CartLine>, notes: String?, visitClientUuid: String?): String {
         if (lines.isEmpty()) throw UserFacingException("Add at least one item.")

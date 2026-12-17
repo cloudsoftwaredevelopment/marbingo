@@ -7,9 +7,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -17,37 +18,35 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.navigation.NavController
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.*
 import ph.marbingo.field.data.*
 import ph.marbingo.field.ui.*
 import ph.marbingo.field.ui.theme.Mb
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class StoresViewModel(private val deps: UiDeps) : ViewModel() {
-    private val _query = MutableStateFlow("")
-    val query: StateFlow<String> = _query.asStateFlow()
-    val stores: StateFlow<List<Store>> = _query.flatMapLatest { deps.stores.search(it.trim()) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val picker = StorePickerModel(deps, viewModelScope)
     val creator = StoreCreator(deps.stores, viewModelScope)
 
     private val _showAdd = MutableStateFlow(false)
     val showAdd: StateFlow<Boolean> = _showAdd.asStateFlow()
 
-    fun setQuery(q: String) { _query.value = q }
-    fun openAdd() { creator.clearError(); _showAdd.value = true }
-    fun closeAdd() { _showAdd.value = false }
-    fun add(d: StoreDraft, onCreated: (String) -> Unit) = creator.create(d) { _showAdd.value = false; onCreated(it) }
+    fun openAdd() { creator.reset(); _showAdd.value = true }
+    fun closeAdd() { _showAdd.value = false; creator.reset() }
+    fun add(d: StoreDraft, onCreated: (String) -> Unit) = creator.submit(d) { _showAdd.value = false; onCreated(it) }
 }
 
 @Composable
 fun StoresScreen(vm: StoresViewModel, nav: NavController) {
-    val query by vm.query.collectAsState()
-    val stores by vm.stores.collectAsState()
+    val query by vm.picker.query.collectAsState()
+    val sections by vm.picker.sections.collectAsState()
+    val downloaded by vm.picker.downloaded.collectAsState()
+    val locating by vm.picker.locating.collectAsState()
     val showAdd by vm.showAdd.collectAsState()
     val saving by vm.creator.saving.collectAsState()
     val error by vm.creator.error.collectAsState()
+    val matches by vm.creator.matches.collectAsState()
+    LaunchedEffect(Unit) { vm.picker.locate() }
 
     MainScaffold(
         nav, Routes.STORES, "Stores",
@@ -60,36 +59,25 @@ fun StoresScreen(vm: StoresViewModel, nav: NavController) {
             )
         },
     ) {
-        Column(Modifier.fillMaxSize()) {
-            MbField(
-                query, vm::setQuery, "Search stores",
-                modifier = Modifier.padding(16.dp),
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            )
-            LazyColumn(
-                Modifier.weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (stores.isEmpty()) {
-                    item {
-                        EmptyState(
-                            if (query.isBlank()) "No stores yet" else "No stores match \"$query\"",
-                            "Tap Add store to save one. It works offline.",
-                        )
-                    }
-                }
-                items(stores, key = { it.clientUuid }) { s ->
-                    StoreRow(s, onClick = { nav.navigate(Routes.store(s.clientUuid)) }, showLocationChip = true)
-                }
-            }
-        }
+        StorePickerList(
+            query, vm.picker::setQuery, sections, downloaded, locating,
+            onPick = { nav.navigate(Routes.store(it.clientUuid)) },
+            onAdd = null,
+            modifier = Modifier.fillMaxSize(),
+            showLocationChip = true,
+            bottomPadding = 96.dp,
+        )
     }
     if (showAdd) {
         AddStoreDialog(
             saving, error,
             onDismiss = vm::closeAdd,
             onSave = { d -> vm.add(d) { id -> nav.navigate(Routes.store(id)) } },
+            initialName = query.trim(),
+            matches = matches,
+            onUse = { s -> vm.closeAdd(); nav.navigate(Routes.store(s.clientUuid)) },
+            onBack = vm.creator::backToForm,
+            useLabel = "Open this store",
         )
     }
 }
@@ -133,26 +121,31 @@ class StoreDetailViewModel(private val deps: UiDeps, val uuid: String) : ViewMod
     fun locationDenied() { _locationError.value = "Location permission is needed to set the store's location." }
 
     val store: StateFlow<Store?> = deps.stores.observe(uuid).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
-    val orders: StateFlow<List<Order>> = deps.orders.forStore(uuid)
-        .map { it.sortedByDescending { o -> o.orderedAt } }
+    /** This agent's orders and other agents' (read-only), newest first. */
+    val orders: StateFlow<List<Order>> = deps.orders.storeHistory(uuid)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     val visits: StateFlow<List<VisitSummary>> = deps.visits.forStore(uuid)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    /** Total bought across non-cancelled orders. */
-    val totalBought: StateFlow<Long> = orders.map { l -> l.filter { it.status != OrderStatus.CANCELLED }.sumOf { it.total } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
+    /** The newest order that wasn't cancelled: what "Repeat last order" copies. */
+    val lastOrder: StateFlow<Order?> = orders.map { l -> l.firstOrNull { it.status != OrderStatus.CANCELLED && it.lines.isNotEmpty() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 }
+
+private enum class StoreTab(val label: String) { ORDERS("Orders"), VISITS("Visits"), DETAILS("Details") }
 
 @Composable
 fun StoreDetailScreen(vm: StoreDetailViewModel, nav: NavController) {
     val store by vm.store.collectAsState()
     val orders by vm.orders.collectAsState()
     val visits by vm.visits.collectAsState()
-    val total by vm.totalBought.collectAsState()
+    val lastOrder by vm.lastOrder.collectAsState()
     val locating by vm.locating.collectAsState()
     val pendingFix by vm.pendingFix.collectAsState()
     val locationError by vm.locationError.collectAsState()
     val requestLocation = rememberLocationPermission { granted -> if (granted) vm.requestFix() else vm.locationDenied() }
+    var tab by rememberSaveable { mutableStateOf(StoreTab.ORDERS) }
+    var expanded by rememberSaveable { mutableStateOf<String?>(null) }
+    val wide = isWide()
 
     pendingFix?.let { ConfirmLocationDialog(it, onConfirm = vm::confirmFix, onDismiss = vm::dismissFix) }
 
@@ -163,72 +156,145 @@ fun StoreDetailScreen(vm: StoreDetailViewModel, nav: NavController) {
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             store?.let { s ->
-                item {
+                item(key = "header") {
                     MbCard(Modifier.fillMaxWidth()) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                             if (!s.hasLocation) { Chip("No location", Tone.Neutral); Spacer(Modifier.width(6.dp)) }
                             if (s.pendingSync) Chip("Not synced yet", Tone.Warn)
                         }
-                        Spacer(Modifier.height(8.dp))
-                        InfoLine("Owner", s.ownerName)
-                        InfoLine("Phone", s.phone)
-                        InfoLine("Address", s.address)
-                        InfoLine("Notes", s.notes)
-                        if (s.hasLocation) InfoLine("Location", "Pinned" + (Fmt.accuracy(s.locationAccuracy)?.let { " ($it)" } ?: ""))
-                        Spacer(Modifier.height(10.dp))
-                        SecondaryButton(
-                            if (locating) "Getting location…" else if (s.hasLocation) "Update location here" else "Set location here",
-                            { requestLocation() },
-                            Modifier.fillMaxWidth(), enabled = !locating,
-                            icon = {
-                                if (locating) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Mb.Accent)
-                                else Icon(Icons.Filled.MyLocation, contentDescription = null)
-                            },
+                        val sub = listOfNotNull(s.ownerName, s.phone, s.address).joinToString(" · ")
+                        if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodyMedium, color = Mb.Muted)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            lastOrder?.let { o -> Fmt.lastOrder(o.orderedAt) + (o.agentName?.let { " · by $it" } ?: "") } ?: "No orders yet",
+                            style = MaterialTheme.typography.bodyMedium,
                         )
-                        locationError?.let { Spacer(Modifier.height(8.dp)); ErrorBanner(it) }
                     }
                 }
-                item {
-                    PrimaryButton(
-                        "New order for this store",
-                        onClick = { nav.navigate(Routes.newOrder(s.clientUuid)) },
-                        modifier = Modifier.fillMaxWidth(),
-                        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    )
+                item(key = "actions") {
+                    val newOrder: @Composable (Modifier) -> Unit = { m ->
+                        PrimaryButton("New order", onClick = { nav.navigate(Routes.newOrder(s.clientUuid)) }, modifier = m,
+                            icon = { Icon(Icons.Filled.Add, contentDescription = null) })
+                    }
+                    val repeat: @Composable (Modifier) -> Unit = { m ->
+                        lastOrder?.let { o ->
+                            SecondaryButton("Repeat last order", { nav.navigate(Routes.newOrder(s.clientUuid, o.clientUuid)) }, m,
+                                icon = { Icon(Icons.Filled.Replay, contentDescription = null) })
+                        }
+                    }
+                    val visit: @Composable (Modifier) -> Unit = { m ->
+                        SecondaryButton("Log visit (photos only)", { nav.navigate(Routes.visit(s.clientUuid)) }, m,
+                            icon = { Icon(Icons.Filled.PhotoCamera, contentDescription = null) })
+                    }
+                    if (wide) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        newOrder(Modifier.weight(1f)); if (lastOrder != null) repeat(Modifier.weight(1f)); visit(Modifier.weight(1f))
+                    } else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        newOrder(Modifier.fillMaxWidth()); repeat(Modifier.fillMaxWidth()); visit(Modifier.fillMaxWidth())
+                    }
                 }
-                item {
-                    SecondaryButton(
-                        "Log visit (photos only)",
-                        onClick = { nav.navigate(Routes.visit(s.clientUuid)) },
-                        modifier = Modifier.fillMaxWidth(),
-                        icon = { Icon(Icons.Filled.PhotoCamera, contentDescription = null) },
-                    )
+                item(key = "tabs") {
+                    TabRow(selectedTabIndex = tab.ordinal, containerColor = Mb.Ground, contentColor = Mb.Accent) {
+                        for (t in StoreTab.values()) {
+                            val count = when (t) { StoreTab.ORDERS -> orders.size; StoreTab.VISITS -> visits.size; StoreTab.DETAILS -> null }
+                            Tab(
+                                selected = tab == t, onClick = { tab = t },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                                text = { Text(t.label + (count?.let { " ($it)" } ?: ""), style = MaterialTheme.typography.titleSmall) },
+                            )
+                        }
+                    }
                 }
-            }
-            if (visits.isNotEmpty()) {
-                item { ScreenTitle("Visits", Modifier.padding(top = 8.dp)) }
-                items(visits.take(5), key = { "v-" + it.clientUuid }) { v ->
-                    MbCard(Modifier.fillMaxWidth()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(Fmt.dateTime(v.startedAt), style = MaterialTheme.typography.bodyLarge)
-                                Text(Fmt.plural(v.photoCount, "photo"), style = MaterialTheme.typography.bodySmall, color = Mb.Muted)
+                when (tab) {
+                    StoreTab.ORDERS -> {
+                        if (orders.isEmpty()) item(key = "no-orders") { EmptyState("No orders for this store yet") }
+                        items(orders, key = { "o-" + it.clientUuid }) { o ->
+                            StoreOrderRow(
+                                o, expanded = expanded == o.clientUuid,
+                                onClick = {
+                                    if (o.mine) nav.navigate(Routes.order(o.clientUuid))
+                                    else expanded = if (expanded == o.clientUuid) null else o.clientUuid
+                                },
+                            )
+                        }
+                        if (orders.any { !it.mine }) item(key = "others-note") {
+                            Text(
+                                "Orders by other agents: the last 10 from the past 6 months.",
+                                style = MaterialTheme.typography.bodySmall, color = Mb.Muted,
+                            )
+                        }
+                    }
+                    StoreTab.VISITS -> {
+                        if (visits.isEmpty()) item(key = "no-visits") { EmptyState("No visits with photos yet") }
+                        items(visits, key = { "v-" + it.clientUuid }) { v ->
+                            MbCard(Modifier.fillMaxWidth()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(Fmt.dateTime(v.startedAt), style = MaterialTheme.typography.bodyLarge)
+                                        Text(Fmt.plural(v.photoCount, "photo"), style = MaterialTheme.typography.bodySmall, color = Mb.Muted)
+                                    }
+                                    if (v.synced) Chip("Sent", Tone.Good) else Chip("Waiting to send", Tone.Warn)
+                                }
                             }
-                            if (v.synced) Chip("Sent", Tone.Good) else Chip("Waiting to send", Tone.Warn)
+                        }
+                    }
+                    StoreTab.DETAILS -> item(key = "details") {
+                        MbCard(Modifier.fillMaxWidth()) {
+                            InfoLine("Owner", s.ownerName)
+                            InfoLine("Phone", s.phone)
+                            InfoLine("Address", s.address)
+                            InfoLine("Notes", s.notes)
+                            InfoLine("Location", if (s.hasLocation) "Pinned" + (Fmt.accuracy(s.locationAccuracy)?.let { " ($it)" } ?: "") else "Not set")
+                            Spacer(Modifier.height(10.dp))
+                            SecondaryButton(
+                                if (locating) "Getting location…" else if (s.hasLocation) "Update location here" else "Set location here",
+                                { requestLocation() },
+                                Modifier.fillMaxWidth(), enabled = !locating,
+                                icon = {
+                                    if (locating) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Mb.Accent)
+                                    else Icon(Icons.Filled.MyLocation, contentDescription = null)
+                                },
+                            )
+                            locationError?.let { Spacer(Modifier.height(8.dp)); ErrorBanner(it) }
                         }
                     }
                 }
             }
-            item {
-                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
-                    ScreenTitle("Order history", Modifier.weight(1f))
-                    if (orders.isNotEmpty()) Text("Bought ${Fmt.money(total)}", style = MaterialTheme.typography.bodyMedium, color = Mb.Muted)
-                }
+        }
+    }
+}
+
+/**
+ * One order in a store's history: date, status, total, who took it (another agent) and what was ordered.
+ * Own orders open their detail; another agent's order expands in place (read-only).
+ */
+@Composable
+private fun StoreOrderRow(o: Order, expanded: Boolean, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = ph.marbingo.field.ui.theme.MbShapes.Card,
+        color = Mb.Surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Mb.Line),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(Fmt.date(o.orderedAt), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                if (o.mine) OrderChips(o) else Chip(statusLabel(o.status), statusTone(o.status))
+                Spacer(Modifier.width(10.dp))
+                Text(Fmt.money(o.total), style = ph.marbingo.field.ui.theme.MbType.mono)
             }
-            if (orders.isEmpty()) item { EmptyState("No orders for this store yet") }
-            items(orders, key = { it.clientUuid }) { o ->
-                OrderRow(o, onClick = { nav.navigate(Routes.order(o.clientUuid)) })
+            Text(
+                if (o.mine) "${o.reference} · you" else "${o.reference} · by ${o.agentName ?: "another agent"}",
+                style = MaterialTheme.typography.bodySmall, color = Mb.Muted,
+            )
+            if (!expanded) {
+                if (o.lines.isNotEmpty()) Text(Fmt.itemsSummary(o.lines), style = MaterialTheme.typography.bodyMedium, maxLines = 2)
+            } else {
+                for (l in o.lines) Row {
+                    Text("${l.qty} × ${l.name}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Text(Fmt.money(l.lineTotal), style = ph.marbingo.field.ui.theme.MbType.mono)
+                }
             }
         }
     }

@@ -81,6 +81,8 @@ data class Order(
     val isSale: Boolean = false,
     /** Truck sale the server accepted with more than was on the truck (truck stock went negative). */
     val oversold: Boolean = false,
+    /** False for another agent's order shown as store history (read-only, no detail screen). */
+    val mine: Boolean = true,
 ) {
     /** "#12" once synced, otherwise a short local reference like "L-3F9A". Truck sales are prefixed "S". */
     val reference: String get() = (if (isSale) "S" else "") + (serverId?.let { "#$it" } ?: "L-" + clientUuid.take(4).uppercase())
@@ -113,6 +115,14 @@ data class CartLine(val item: Item, val qty: Int) {
     /** "Add 1 kg and pay less" hint, computed only when asked for. */
     val upsell: Upsell? by lazy(LazyThreadSafetyMode.NONE) { Pricing.suggestUpsell(qty, item.sellingPrice, item.packDefs) }
 }
+
+/** What the store pickers show beside a store: its last order (anyone's) and this agent's last visit. */
+data class StoreActivity(val lastOrderAt: Long?, val lastVisitAt: Long?) {
+    val lastSeenAt: Long? get() = listOfNotNull(lastOrderAt, lastVisitAt).maxOrNull()
+}
+
+/** An existing store that looks like the one being added ("Is it one of these?"). */
+data class SimilarStore(val store: Store, val sameName: Boolean, val similarName: Boolean, val samePhone: Boolean, val distanceM: Int?)
 
 data class SyncStatus(
     val lastSyncedAt: Long?,   // epoch millis of last successful pull

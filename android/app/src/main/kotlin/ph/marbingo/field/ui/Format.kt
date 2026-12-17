@@ -43,6 +43,22 @@ object Fmt {
         }
     }
 
+    /** 120 -> "120 m", 1250 -> "1.3 km". */
+    fun distance(metres: Int): String = if (metres < 1000) "$metres m" else String.format(Locale.US, "%.1f km", metres / 1000.0)
+
+    /** Store row hint: "Last order today", "Last order 12 Dec 2026" or "No orders yet". */
+    fun lastOrder(at: Long?, now: Long = System.currentTimeMillis()): String = when {
+        at == null -> "No orders yet"
+        isToday(at, now) -> "Last order today"
+        else -> "Last order ${date(at)}"
+    }
+
+    /** "Jasmine rice ×20, Sugar 1kg ×5, +3 more" (quantities ordered). */
+    fun itemsSummary(lines: List<OrderLine>, max: Int = 3): String {
+        val shown = lines.take(max).joinToString(", ") { "${it.name} ×${it.qty}" }
+        return if (lines.size > max) "$shown, +${lines.size - max} more" else shown
+    }
+
     /** 12.4 -> "±12 m". */
     fun accuracy(metres: Double?): String? = metres?.let { "±${Math.round(it)} m" }
 

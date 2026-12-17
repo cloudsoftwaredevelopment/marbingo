@@ -50,7 +50,18 @@ class ScreenshotTest {
         // captureToImage() needs PixelCopy, which Robolectric lacks; draw the root view instead.
         val view = rule.activity.window.decorView
         val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        view.draw(android.graphics.Canvas(bmp))
+        val canvas = android.graphics.Canvas(bmp)
+        view.draw(canvas)
+        // Dialogs live in their own window: draw each open one centred over a dim, as the tablet shows it.
+        for (d in org.robolectric.shadows.ShadowDialog.getShownDialogs()) {
+            val dv = d.window?.decorView ?: continue
+            if (!d.isShowing || dv.width == 0) continue
+            canvas.drawColor(0x8A000000.toInt())
+            canvas.save()
+            canvas.translate((bmp.width - dv.width) / 2f, (bmp.height - dv.height) / 2f)
+            dv.draw(canvas)
+            canvas.restore()
+        }
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
@@ -172,6 +183,7 @@ class ScreenshotTest {
         shot("19-add-store-with-location")
         rule.onNodeWithText("Cancel").performClick()
         rule.onNodeWithText("Aling Nena Sari-Sari").performClick()
+        rule.onNodeWithText("Details").performClick()
         shot("20-store-detail-no-location")
         rule.onNodeWithText("Set location here").performClick()
         rule.onNodeWithText("Set location here?").assertExists()
@@ -196,9 +208,100 @@ class ScreenshotTest {
         rule.onNodeWithText("1 photo saved").assertExists()
         shot("32-log-visit-photo")
         rule.onNodeWithText("Done").performClick()
-        rule.onNodeWithText("Visits").assertExists()
+        rule.onNodeWithText("Visits (1)").performClick()
         rule.onNodeWithText("Waiting to send").assertExists()
         shot("33-store-visits")
+    }
+
+    /** 0.14 deps: 20 stores (4 pinned near the fake fix), recent activity, own and other agents' orders for Aling Nena. */
+    private fun pickerDeps(): FakeDeps {
+        val now = System.currentTimeMillis()
+        val day = 24L * 60 * 60 * 1000
+        val stores = ph.marbingo.field.ui.preview.FakeStores(ph.marbingo.field.ui.preview.Sample.manyStores)
+        stores.activityState.value = mapOf(
+            "store-1" to ph.marbingo.field.data.StoreActivity(now - 2 * day, now - 2 * day),
+            "store-3" to ph.marbingo.field.data.StoreActivity(now - 1 * day, null),
+            "store-12" to ph.marbingo.field.data.StoreActivity(now - 6 * day, null),
+            "store-17" to ph.marbingo.field.data.StoreActivity(null, now - 9 * day),
+            "store-5" to ph.marbingo.field.data.StoreActivity(now - 60 * day, null),
+        )
+        val deps = FakeDeps(
+            stores = stores,
+            sync = ph.marbingo.field.ui.preview.FakeSync(ph.marbingo.field.data.SyncStatus(now - 60_000, 0, 0, false, null)),
+        )
+        fun line(id: Int, name: String, unit: String, qty: Int, price: Long) = ph.marbingo.field.data.OrderLine(id, name, unit, qty, price, qty * price, null)
+        fun order(id: String, sid: Int, agent: String, daysAgo: Int, status: ph.marbingo.field.data.OrderStatus, mine: Boolean, vararg lines: ph.marbingo.field.data.OrderLine) =
+            ph.marbingo.field.data.Order(
+                id, sid, "store-1", "Aling Nena Sari-Sari", agent, now - daysAgo * day - 3_600_000, status, ph.marbingo.field.data.SyncState.SYNCED,
+                null, null, lines.sumOf { it.lineTotal }, lines.toList(), if (status == ph.marbingo.field.data.OrderStatus.DELIVERED) now - (daysAgo - 1) * day else null, null, mine = mine,
+            )
+        deps.orders.all.value = listOf(
+            order("m-1", 58, "Ramon Dela Cruz", 2, ph.marbingo.field.data.OrderStatus.PENDING, true,
+                line(1, "Jasmine rice", "kg", 25, 6000), line(2, "Cooking oil 1L", "btl", 6, 10000), line(4, "Instant noodles", "pc", 48, 1200)),
+        )
+        deps.orders.others.value = listOf(
+            order("x-1", 51, "Lito Garcia", 9, ph.marbingo.field.data.OrderStatus.DELIVERED, false,
+                line(1, "Jasmine rice", "kg", 50, 5800), line(3, "Sugar 1kg", "pack", 10, 7200), line(2, "Cooking oil 1L", "btl", 12, 9800), line(4, "Instant noodles", "pc", 24, 1150)),
+            order("x-2", 44, "Lito Garcia", 23, ph.marbingo.field.data.OrderStatus.CANCELLED, false, line(3, "Sugar 1kg", "pack", 5, 7200)),
+        )
+        return deps
+    }
+
+    @Test fun storePickerUi() {
+        assumeTrue(dir != null)
+        org.robolectric.Shadows.shadowOf(rule.activity.application).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        val deps = pickerDeps()
+        rule.setContent { FieldApp(depsOverride = deps) }
+        rule.onAllNodesWithText("New order").onFirst().performClick()
+        rule.onNodeWithText("Nearby").assertExists()
+        rule.onNodeWithText("Recent").assertExists()
+        shot("40-pick-store-sections")
+        rule.onNode(hasScrollToKeyAction()).performScrollToKey("h-all")
+        rule.onNodeWithText("All stores (20)").assertExists()
+        shot("40b-pick-store-all-stores")
+        rule.onNode(hasSetTextAction()).performTextReplacement("nena mabini")
+        shot("41-search-two-words")
+        rule.onNode(hasSetTextAction()).performTextReplacement("Aling Neneng")
+        rule.onNodeWithText("No store matches “Aling Neneng”").assertExists()
+        shot("42-search-no-match")
+        rule.onNodeWithText("Add store").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Save store").performClick(); rule.waitForIdle()
+        rule.onNodeWithText("Is it one of these?").assertExists()
+        shot("43-is-it-one-of-these")
+        rule.onAllNodesWithText("Use this store").onFirst().performClick(); rule.waitForIdle()
+        rule.onNodeWithText("At least 1 photo is required").assertExists() // the existing store was picked
+        shot("44-used-existing-store")
+    }
+
+    @Test fun storePageTabsAndRepeat() {
+        assumeTrue(dir != null)
+        val deps = pickerDeps()
+        rule.setContent { FieldApp(depsOverride = deps) }
+        rule.onAllNodesWithText("Stores").onFirst().performClick()
+        rule.onAllNodesWithText("Aling Nena Sari-Sari").onFirst().performClick()
+        rule.onNodeWithText("Orders (3)").assertExists()
+        shot("45-store-orders-tab")
+        rule.onNodeWithText("#51 · by Lito Garcia").performClick()
+        shot("46-other-agent-order-expanded")
+        rule.onNodeWithText("Details").performClick()
+        shot("47-store-details-tab")
+        rule.onNodeWithText("Orders (3)").performClick()
+        rule.onNodeWithText("Repeat last order").performClick()
+        rule.waitForIdle()
+        addPhoto(deps, android.graphics.Color.rgb(47, 111, 143))
+        rule.onNodeWithText("Continue to items").performClick()
+        shot("48-repeat-cart-todays-prices")
+    }
+
+    @Test @Config(qualifiers = "w400dp-h860dp-xxhdpi") fun phoneStorePickerAndPage() {
+        assumeTrue(dir != null)
+        org.robolectric.Shadows.shadowOf(rule.activity.application).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
+        val deps = pickerDeps()
+        rule.setContent { FieldApp(depsOverride = deps) }
+        rule.onAllNodesWithText("Stores").onFirst().performClick()
+        shot("49-phone-stores")
+        rule.onAllNodesWithText("Aling Nena Sari-Sari").onFirst().performClick()
+        shot("50-phone-store-page")
     }
 
     private fun truckDeps(status: String? = "open") = FakeDeps(

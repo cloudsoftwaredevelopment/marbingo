@@ -3,6 +3,7 @@ package ph.marbingo.field.data
 import ph.marbingo.core.model.CustomerDto
 import ph.marbingo.core.model.ItemDto
 import ph.marbingo.core.model.OrderDto
+import ph.marbingo.core.model.StoreOrderDto
 import ph.marbingo.core.model.TruckDto
 import ph.marbingo.core.pricing.PartsJson
 import ph.marbingo.field.data.db.*
@@ -115,4 +116,46 @@ const val WALK_IN = "Walk-in customer"
 internal fun TruckDto.toMeta() = TruckMetaEntity(
     truckId = id, name = name, plate = plate, driverName = driverName,
     periodId = period?.id, periodMonth = period?.month, periodStatus = period?.status,
+)
+
+/** Another agent's order (sync `storeOrders`) -> local rows. */
+internal fun StoreOrderDto.toEntities(now: Long): Pair<StoreOrderEntity, List<StoreOrderLineEntity>> {
+    val entity = StoreOrderEntity(
+        clientUuid = clientUuid,
+        serverId = id,
+        customerClientUuid = customer.clientUuid,
+        storeName = customer.name,
+        status = status.uppercase(),
+        orderedAt = Iso.parse(orderedAt) ?: now,
+        deliveredAt = Iso.parse(deliveredAt),
+        total = total,
+        agentName = agent?.let { "${it.firstName} ${it.lastName}".trim() },
+        updatedAt = Iso.parse(updatedAt) ?: now,
+    )
+    val rows = lines.map {
+        StoreOrderLineEntity(orderClientUuid = clientUuid, itemId = it.itemId, name = it.name, unit = it.unit,
+            qty = it.qty, deliveredQty = it.deliveredQty, lineTotal = it.lineTotal)
+    }
+    return entity to rows
+}
+
+/** Another agent's order as a read-only [Order] (mine = false). Unit prices are derived from the line totals. */
+internal fun StoreOrderWithLines.toModel() = Order(
+    clientUuid = order.clientUuid,
+    serverId = order.serverId,
+    storeClientUuid = order.customerClientUuid,
+    storeName = order.storeName,
+    agentName = order.agentName,
+    orderedAt = order.orderedAt,
+    status = enumOr(order.status, OrderStatus.PENDING),
+    syncState = SyncState.SYNCED,
+    syncError = null,
+    notes = null,
+    total = order.total,
+    lines = lines.sortedBy { it.id }.map {
+        OrderLine(it.itemId, it.name, it.unit, it.qty, if (it.qty > 0) it.lineTotal / it.qty else 0L, it.lineTotal, it.deliveredQty)
+    },
+    deliveredAt = order.deliveredAt,
+    cancelledReason = null,
+    mine = false,
 )

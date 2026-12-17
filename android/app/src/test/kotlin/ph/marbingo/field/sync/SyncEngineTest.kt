@@ -96,7 +96,7 @@ class SyncEngineTest {
         val api = ApiClient.create(server.url("/").toString(), tokens)
         engine = SyncEngine(api, db, tokens)
         orders = OrderRepositoryImpl(db, api, tokens, trigger)
-        stores = StoreRepositoryImpl(db.customers(), trigger)
+        stores = StoreRepositoryImpl(db.customers(), db.storeOrders(), trigger)
         truck = TruckRepositoryImpl(db, tokens, trigger)
         runBlocking { db.items().upsertAll(listOf(itemDto(1, 5600).let { ph.marbingo.field.data.db.ItemEntity(1, "Rice", "480", "pc", null, null, 5600, 10, null, "x") })) }
     }
@@ -261,6 +261,39 @@ class SyncEngineTest {
         assertEquals(OrderStatus.DELIVERED, o.status)
         assertEquals("#12", o.reference)
         assertEquals(1, o.lines.size)
+    }
+
+    private fun storeOrderJson(uuid: String, id: Int, custUuid: String, qty: Int, status: String = "pending", at: String = "2026-10-26T01:00:00.000Z") =
+        """{"id":$id,"clientUuid":"$uuid","status":"$status","customer":{"id":3,"clientUuid":"$custUuid","name":"Nena"},
+        "agent":{"id":9,"firstName":"Lito","lastName":"Garcia"},"orderedAt":"$at","deliveredAt":null,"updatedAt":"$at",
+        "total":${qty * 5600},"lines":[{"itemId":1,"name":"Rice","unit":"pc","qty":$qty,"deliveredQty":null,"lineTotal":${qty * 5600}}]}"""
+
+    /** 0.14: other agents' orders arrive as storeOrders, are replaced on change and show in the store's history read-only. */
+    @Test fun pullStoresOtherAgentsOrdersAsStoreHistory() = runBlocking {
+        val recent = java.time.Instant.now().minusSeconds(3600).toString()
+        pullBody = pullJson("T1", emptyList(), listOf(orderJson("o-mine", 12, "c-1", 11200))).dropLast(1) +
+            ""","storeOrders":[${storeOrderJson("x-1", 40, "c-1", 2, at = recent)}]}"""
+        engine.run()
+        var hist = orders.storeHistory("c-1").first()
+        assertEquals(listOf("x-1", "o-mine"), hist.map { it.clientUuid }) // newest first
+        val theirs = hist.first()
+        assertFalse(theirs.mine); assertTrue(hist.last().mine)
+        assertEquals("Lito Garcia", theirs.agentName); assertEquals(5600L, theirs.lines.single().unitPrice)
+        assertEquals(recent.let { java.time.Instant.parse(it).toEpochMilli() }, stores.activity().first()["c-1"]!!.lastOrderAt)
+
+        // Delivered later with another quantity: replaced, not duplicated.
+        pullBody = pullJson("T2", emptyList(), emptyList()).dropLast(1) +
+            ""","storeOrders":[${storeOrderJson("x-1", 40, "c-1", 3, "delivered", at = recent)}]}"""
+        engine.run()
+        hist = orders.storeHistory("c-1").first()
+        assertEquals(OrderStatus.DELIVERED, hist.first().status)
+        assertEquals(listOf(3), hist.first().lines.map { it.qty })
+        assertEquals("x-1", orders.anyOrder("x-1")!!.clientUuid)
+
+        // An older server sends no storeOrders at all: what is stored stays.
+        pullBody = pullJson("T3", emptyList(), emptyList())
+        engine.run()
+        assertEquals(2, orders.storeHistory("c-1").first().size)
     }
 
     private fun agentPrefs() = prefsStore().also {

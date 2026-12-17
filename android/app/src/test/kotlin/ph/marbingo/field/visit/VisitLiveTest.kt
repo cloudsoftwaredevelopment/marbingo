@@ -50,7 +50,7 @@ class VisitLiveTest {
         val engine = SyncEngine(api, db, tokens)
         assertTrue(engine.run() is SyncEngine.Outcome.Success) // real pull: catalog + stores
 
-        val stores = StoreRepositoryImpl(db.customers(), Quiet)
+        val stores = StoreRepositoryImpl(db.customers(), db.storeOrders(), Quiet)
         val visits = VisitRepositoryImpl(db.visits(), Quiet)
         val orders = OrderRepositoryImpl(db, api, tokens, Quiet)
         val store = stores.observe(stores.create("Live Visit Store", null, null, null, null)).first()!!
