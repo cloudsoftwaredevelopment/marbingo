@@ -231,7 +231,8 @@ export default [
     blocks: [
       { type: 'p', text: 'The **Stores** page lists the stores your agents sell to. Agents normally add stores from the Marbingo Field app, but you can also add and fix them here.' },
       { type: 'h', text: 'Find a store' },
-      { type: 'p', text: 'Type in **Search by name, owner, phone or address**. The list shows each store with its phone, how many **Orders** it has and the **Delivered** amount. A store may carry the tags **On map**, **No location** or **Inactive**.' },
+      { type: 'p', text: 'Type in **Search by name, owner, phone or address**. The list shows each store with its phone, how many **Orders** it has and the **Delivered** amount. A store may carry the tags **On map**, **No location**, **Inactive** or **Merged**.' },
+      { type: 'p', text: 'Inactive and merged stores are hidden. Tick **Show inactive** to see them, for example to make a store active again.' },
       { type: 'h', text: 'Edit a store' },
       { type: 'steps', items: [
         'Click the store name. Its details open beside the list.',
@@ -240,14 +241,46 @@ export default [
         'Tick or untick **Active (inactive stores are hidden from agents\' lists)**.',
         'Click **Save changes**. "Store saved." confirms it.',
       ] },
-      { type: 'p', text: 'Below the form, the store\'s **Orders** table shows each order\'s number, date, status and total.' },
+      { type: 'p', text: 'Below the form, the store\'s **Orders** table shows each order\'s number, date, agent, status and total.' },
       { type: 'h', text: 'Add a store' },
       { type: 'steps', items: [
         'Click **Add store** at the top right.',
         'Fill in at least the **Store name**.',
         'Click **Save store**. The new store opens for you right away. Use **Cancel** or **Close form** to back out.',
       ] },
-      { type: 'tip', text: 'Marking a store **Inactive** is better than leaving old names around. Its past orders are kept, and agents just stop seeing it.' },
+      { type: 'tip', text: 'Marking a store **Inactive** is better than leaving old names around. Its past orders are kept, and agents just stop seeing it. If the store is a second record of another shop, merge it instead (see [[stores-review-and-merge|Review new stores and merge duplicates]]).' },
+    ],
+  },
+  {
+    id: 'stores-review-and-merge',
+    title: 'Review new stores and merge duplicates',
+    app: 'web',
+    category: 'Stores',
+    roles: ['MANAGER', 'INVENTORY'],
+    summary: 'Check the stores agents added, and turn two records of one shop into one.',
+    keywords: ['duplicate', 'merge', 'review', 'same store', 'double', 'new stores', 'agents added', 'not the same shop'],
+    blocks: [
+      { type: 'p', text: 'Agents add a store in the Marbingo Field app when a shop is not on the list yet. Before saving, the app shows stores with a similar name, the same phone or a pin nearby, so most duplicates are caught there. Some still get through, for example when the name is spelled very differently.' },
+      { type: 'h', text: 'Review the new stores' },
+      { type: 'steps', items: [
+        'On the **Stores** page, click **Review stores**. The number beside it counts the possible duplicates.',
+        '**Possible duplicates** lists pairs of stores with a similar name or the same phone, and how far apart their pins are.',
+        '**Added by agents, last 14 days** lists the stores agents added, who added them, and whether each looks like another store.',
+        'Click a store name to open it beside the list.',
+      ] },
+      { type: 'p', text: 'If a pair is really two different shops, click **Not the same shop**. The pair leaves the list for good.' },
+      { type: 'h', text: 'Merge a duplicate (managers)' },
+      { type: 'steps', items: [
+        'Open the store that should go away (the duplicate).',
+        'Click **Merge into another store…**, then pick the store to keep from the suggestions or search for it.',
+        'Read the summary and click **Merge stores**.',
+      ] },
+      { type: 'list', items: [
+        'All orders, visits and delivered sales of the duplicate move to the store you keep, so reports and the map count them once.',
+        'The store you keep gets any details it was missing (owner, phone, address, notes, map pin).',
+        'The duplicate becomes **Merged** and inactive. Agents stop seeing it after their next sync, and anything a tablet still sends for it lands on the store you kept.',
+      ] },
+      { type: 'note', text: 'A merge can\'t be undone. Only managers can merge. Inventory staff can review stores and mark pairs as different shops.' },
     ],
   },
   {

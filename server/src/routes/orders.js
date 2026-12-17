@@ -5,6 +5,7 @@ const { fail, wrap, idParam } = require('../lib/http');
 const { parseIso, startOfDay } = require('../lib/periods');
 const { packInclude, repriceLine } = require('../lib/packs');
 const { text, upsertCustomers } = require('../lib/customerSync');
+const { storeIdFor } = require('../lib/customerMerge');
 const {
   priceLine, mergeLines, deliveryQuantities, parseDate, orderInclude, shapeOrder,
 } = require('../lib/orders');
@@ -41,18 +42,8 @@ async function processOrder(o, user, customerIds) {
     return { clientUuid, ok: true, order: shapeOrder(existing) };
   }
 
-  let customerId = null;
-  if (o.customerClientUuid) {
-    customerId = customerIds.get(o.customerClientUuid);
-    if (!customerId) {
-      const c = await prisma.customer.findUnique({ where: { clientUuid: String(o.customerClientUuid) } });
-      customerId = c && c.id;
-    }
-  } else if (o.customerId !== undefined) {
-    const id = Number(o.customerId);
-    const c = Number.isInteger(id) ? await prisma.customer.findUnique({ where: { id } }) : null;
-    customerId = c && c.id;
-  }
+  // Follows merges: an order queued for a duplicate store lands on the store that was kept.
+  const customerId = await storeIdFor(o, customerIds);
   if (!customerId) return fail_('Unknown store.');
 
   const merged = mergeLines(o.lines);

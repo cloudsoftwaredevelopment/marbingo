@@ -3,6 +3,7 @@
 const prisma = require('../db');
 const { packInclude } = require('./packs');
 const { priceLine, parseDate } = require('./orders');
+const { storeIdFor } = require('./customerMerge');
 const { EXPECTED_REASONS, expected, reconcile, uncounted, nextMonth, toMap, toRows } = require('./truck');
 
 class TruckError extends Error {
@@ -369,20 +370,10 @@ async function recordTruckSale(truck, user, s, customerIds) {
   const existing = await prisma.truckSale.findUnique({ where: { clientUuid }, include: saleInclude });
   if (existing) return replay(existing);
 
-  let customerId = null;
-  if (s.customerClientUuid) {
-    customerId = customerIds.get(s.customerClientUuid);
-    if (!customerId) {
-      const c = await prisma.customer.findUnique({ where: { clientUuid: String(s.customerClientUuid) } });
-      customerId = c && c.id;
-    }
-    if (!customerId) return bad('Unknown store.');
-  } else if (s.customerId !== undefined && s.customerId !== null) {
-    const id = Number(s.customerId);
-    const c = Number.isInteger(id) ? await prisma.customer.findUnique({ where: { id } }) : null;
-    if (!c) return bad('Unknown store.');
-    customerId = c.id;
-  }
+  // No store = walk-in customer. A named store follows merges to the store that was kept.
+  const named = !!s.customerClientUuid || (s.customerId !== undefined && s.customerId !== null);
+  const customerId = named ? await storeIdFor(s, customerIds) : null;
+  if (named && !customerId) return bad('Unknown store.');
 
   let merged;
   try { merged = mergeQty(s.lines); } catch (e) { return bad(e.message); }

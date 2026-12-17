@@ -190,5 +190,5 @@ function summarise(points, allStops) {
 }
 
 module.exports = {
-  ALWAYS_SCHEDULE, haversine, manilaParts, parseHM, validatePoint, detectStops, matchStore, simplify, summarise, tMs,
+  ALWAYS_SCHEDULE, STORE_MATCH_M, haversine, manilaParts, parseHM, validatePoint, detectStops, matchStore, simplify, summarise, tMs,
 };

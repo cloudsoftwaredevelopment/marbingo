@@ -79,7 +79,8 @@ async function recomputeAgentDay(prisma, agentId, day) {
       orderBy: { recordedAt: 'asc' },
       select: { recordedAt: true, lat: true, lng: true, accuracy: true, speed: true, bearing: true },
     }),
-    prisma.customer.findMany({ where: { lat: { not: null }, lng: { not: null } }, select: { id: true, lat: true, lng: true } }),
+    // Merged duplicates are left out so stops match the store that was kept.
+    prisma.customer.findMany({ where: { lat: { not: null }, lng: { not: null }, mergedIntoId: null }, select: { id: true, lat: true, lng: true } }),
     prisma.visit.findMany({ where: { agentId, startedAt: evWhere }, select: { startedAt: true } }),
     prisma.visitPhoto.findMany({ where: { visit: { agentId }, takenAt: evWhere }, select: { takenAt: true } }),
     prisma.order.findMany({ where: { agentId, orderedAt: evWhere }, select: { orderedAt: true } }),
