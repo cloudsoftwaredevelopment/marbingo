@@ -7,6 +7,7 @@ import { agentIcon, dotIcon, letterIcon, stopIcon, storeIcon, trafficIcon } from
 import { isTraffic, numberStops, trafficHeadline } from './stopFold';
 import { sessionText } from './signOutCode';
 import { RING, agentName, fmtDay, fmtDur, fmtTime, haversine, relTime, storeInitials } from './util';
+import { shortVersion } from '../../lib/appVersion.js';
 
 export const DEFAULT_CENTER = [9.3105, 123.3070]; // Dumaguete City
 
@@ -142,6 +143,9 @@ function AgentMarker({ a, selected, registry }) {
           {a.last.speed != null && <span>Speed {(a.last.speed * 3.6).toFixed(0)} km/h</span>}
           {a.last.battery != null && <span>Battery {Math.round(a.last.battery)}%</span>}
           <span>Today: {a.todayStops ?? 0} stops · {((a.todayDistanceM || 0) / 1000).toFixed(1)} km</span>
+          {a.app !== undefined && (
+            <span>{a.app ? `App v${shortVersion(a.app)}${a.app.device ? ' · ' + a.app.device : ''}` : 'App version not reported (0.15 or older)'}</span>
+          )}
         </div>
       </Popup>
     </Marker>

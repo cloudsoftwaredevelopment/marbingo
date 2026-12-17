@@ -223,6 +223,7 @@ class FakeUpdate(initial: UpdateState = UpdateState.Idle) : UpdateRepository {
     var settingsOpened = 0
     override suspend fun check(force: Boolean) { checks++ }
     override suspend fun downloadAndInstall() { installs++ }
+    override suspend fun prefetch() = true
     override fun openInstallSettings() { settingsOpened++ }
     override suspend fun recheckPermission() {}
 }

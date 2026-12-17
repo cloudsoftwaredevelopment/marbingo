@@ -197,6 +197,8 @@ export default [
       { type: 'tip', text: 'Field agents also need to be assigned to a truck if they will sell from one. That is done on the Trucks page, not here.' },
       { type: 'h', text: 'Change someone\'s role' },
       { type: 'p', text: 'In the **Users** list, use the drop-down in the **Role** column. It saves straight away. You cannot change your own role.' },
+      { type: 'h', text: 'Which tablet app version each person uses' },
+      { type: 'p', text: 'The **Tablet app** column shows the Marbingo Field version each person last used, for example **v0.16**. Hover over it to see the tablet model and when it was last seen. **update available** or **must update** means that person is behind: ask them to open the app and tap **Install**. **Not reported** means the tablet runs 0.15 or older, or has not been used since 0.16 came out.' },
       { type: 'h', text: 'Deactivate or reactivate a user' },
       { type: 'p', text: 'In the **Active** column, press the **Active** button to turn it to **Inactive**. Press again to bring the person back.' },
       { type: 'warn', text: 'Deactivating someone signs them out everywhere straight away, and they cannot sign in again until you reactivate them. Use this when a person leaves the shop. You cannot deactivate your own account.' },

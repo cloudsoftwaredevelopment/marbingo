@@ -1,11 +1,14 @@
 package ph.marbingo.field
 
 import android.content.Context
+import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import ph.marbingo.core.net.ApiClient
+import ph.marbingo.core.net.ClientInfo
+import ph.marbingo.core.net.ClientInfoInterceptor
 import ph.marbingo.field.data.*
 import ph.marbingo.field.data.db.AppDatabase
 import ph.marbingo.field.sync.ResumeSyncGate
@@ -16,6 +19,7 @@ import ph.marbingo.field.tracking.*
 import ph.marbingo.field.visit.PhotoFiles
 import ph.marbingo.field.visit.PhotoUploader
 import ph.marbingo.field.update.AndroidUpdatePlatform
+import ph.marbingo.field.update.UpdateDownloadWorker
 import ph.marbingo.field.update.UpdateRepositoryImpl
 import okhttp3.OkHttpClient
 import java.io.File
@@ -27,7 +31,11 @@ class AppGraph(context: Context) {
     private val appContext = context.applicationContext
 
     internal val tokenStore: PrefsTokenStore by lazy { PrefsTokenStore(appContext) }
-    internal val api by lazy { ApiClient.create(BuildConfig.API_BASE_URL, tokenStore) }
+    /** This build and tablet, sent with every request so the office sees each agent's app version. */
+    private val clientInfo by lazy {
+        ClientInfo.of(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME, Build.MANUFACTURER, Build.MODEL, Build.VERSION.RELEASE)
+    }
+    internal val api by lazy { ApiClient.create(BuildConfig.API_BASE_URL, tokenStore, clientInfo) }
     internal val db: AppDatabase by lazy { AppDatabase.build(appContext) }
     internal val scheduler: SyncTrigger by lazy { SyncScheduler(appContext) }
     internal val syncEngine: SyncEngine by lazy { SyncEngine(api, db, tokenStore) }
@@ -64,8 +72,10 @@ class AppGraph(context: Context) {
     internal val photoUploader: PhotoUploader by lazy { PhotoUploader(api, db) }
     internal val updateImpl: UpdateRepositoryImpl by lazy {
         UpdateRepositoryImpl(
-            api, OkHttpClient(), BuildConfig.API_BASE_URL, File(appContext.cacheDir, "updates"),
+            api, OkHttpClient.Builder().addInterceptor(ClientInfoInterceptor(clientInfo)).build(),
+            BuildConfig.API_BASE_URL, File(appContext.cacheDir, "updates"),
             BuildConfig.VERSION_CODE, AndroidUpdatePlatform(appContext, BuildConfig.VERSION_CODE),
+            onOffer = { UpdateDownloadWorker.enqueue(appContext) },
         )
     }
     val update: UpdateRepository get() = updateImpl

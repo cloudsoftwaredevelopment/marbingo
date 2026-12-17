@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { ROLE_LABELS } from '../lib/format';
 import { loadUnits } from '../lib/units';
 import '../styles/forms.css';
+import { appOf, appStatus } from '../lib/appVersion.js';
 
 const ROLES = ['MANAGER', 'INVENTORY', 'CASHIER', 'AGENT'];
 const TABS = [['users', 'Users'], ['categories', 'Categories'], ['units', 'Units'], ['packs', 'Pack types'], ['shop', 'Shop'], ['tracking', 'Tracking']];
@@ -18,10 +19,14 @@ function Users() {
   const [f, setF] = useState(blank);
   const [busy, setBusy] = useState(false);
 
+  const [latestApp, setLatestApp] = useState(null);
+
   const load = useCallback(() => {
     api.get('/users').then((r) => setUsers(Array.isArray(r.data) ? r.data : r.data.users || [])).catch((e) => setErr(apiError(e).message));
   }, []);
   useEffect(load, [load]);
+  // The published tablet build, to flag users still on an older one (204 = nothing published).
+  useEffect(() => { api.get('/app/latest').then((r) => setLatestApp(r.data || null)).catch(() => {}); }, []);
 
   const set = (k) => (e) => setF((p) => ({ ...p, [k]: e.target.value }));
 
@@ -67,7 +72,7 @@ function Users() {
         <h2 className="h2" style={{ marginBottom: 12 }}>Users</h2>
         <div className="table-wrap">
           <table className="tbl">
-            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Employee ID</th><th>Active</th></tr></thead>
+            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Employee ID</th><th>Tablet app</th><th>Active</th></tr></thead>
             <tbody>
               {users.map((u) => (
                 <tr key={u.id}>
@@ -79,6 +84,11 @@ function Users() {
                     </select>
                   </td>
                   <td className="mono">{u.employeeId}</td>
+                  <td>
+                    {appOf(u) || u.role === 'AGENT'
+                      ? (() => { const s = appStatus(appOf(u), latestApp); return <span className={'badge ' + s.tone} title={s.title} style={{ whiteSpace: 'nowrap' }}>{s.text}</span>; })()
+                      : <span className="muted">—</span>}
+                  </td>
                   <td>
                     <button type="button" className={'btn btn-sm ' + (u.active ? 'btn-secondary' : 'btn-ghost')} style={u.active ? undefined : { border: '1px solid var(--input-border)' }} aria-pressed={!!u.active} disabled={u.id === me?.id} onClick={() => update(u, { active: !u.active })}>
                       {u.active ? 'Active' : 'Inactive'}
