@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.*
@@ -177,6 +178,10 @@ fun StoreDetailScreen(vm: StoreDetailViewModel, nav: NavController) {
                         PrimaryButton("New order", onClick = { nav.navigate(Routes.newOrder(s.clientUuid)) }, modifier = m,
                             icon = { Icon(Icons.Filled.Add, contentDescription = null) })
                     }
+                    val phone: @Composable (Modifier) -> Unit = { m ->
+                        SecondaryButton("Phone order", { nav.navigate(Routes.newOrder(s.clientUuid, phone = true)) }, m,
+                            icon = { Icon(Icons.Filled.Phone, contentDescription = null) })
+                    }
                     val repeat: @Composable (Modifier) -> Unit = { m ->
                         lastOrder?.let { o ->
                             SecondaryButton("Repeat last order", { nav.navigate(Routes.newOrder(s.clientUuid, o.clientUuid)) }, m,
@@ -188,9 +193,9 @@ fun StoreDetailScreen(vm: StoreDetailViewModel, nav: NavController) {
                             icon = { Icon(Icons.Filled.PhotoCamera, contentDescription = null) })
                     }
                     if (wide) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        newOrder(Modifier.weight(1f)); if (lastOrder != null) repeat(Modifier.weight(1f)); visit(Modifier.weight(1f))
+                        newOrder(Modifier.weight(1f)); phone(Modifier.weight(1f)); if (lastOrder != null) repeat(Modifier.weight(1f)); visit(Modifier.weight(1f))
                     } else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        newOrder(Modifier.fillMaxWidth()); repeat(Modifier.fillMaxWidth()); visit(Modifier.fillMaxWidth())
+                        newOrder(Modifier.fillMaxWidth()); phone(Modifier.fillMaxWidth()); repeat(Modifier.fillMaxWidth()); visit(Modifier.fillMaxWidth())
                     }
                 }
                 item(key = "tabs") {

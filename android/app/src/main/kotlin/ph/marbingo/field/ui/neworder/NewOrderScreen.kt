@@ -37,7 +37,7 @@ import ph.marbingo.field.ui.visit.VisitCamera
 import ph.marbingo.field.ui.visit.VisitPhotosPanel
 
 @Composable
-fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStackEntry, storeUuid: String?, repeatUuid: String? = null) {
+fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStackEntry, storeUuid: String?, repeatUuid: String? = null, phone: Boolean = false) {
     val s by vm.state.collectAsState()
     val storeQuery by vm.storeQuery.collectAsState()
     val itemQuery by vm.itemQuery.collectAsState()
@@ -56,7 +56,7 @@ fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStac
     val snackbar = remember { SnackbarHostState() }
     val wide = isWide()
 
-    LaunchedEffect(storeUuid) { vm.start(storeUuid, repeatUuid) }
+    LaunchedEffect(storeUuid) { vm.start(storeUuid, repeatUuid, phone) }
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(s.savedUuid) {
         s.savedUuid?.let { id ->
@@ -77,7 +77,7 @@ fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStac
     fun leave() { if (s.dirty) confirmLeave = true else nav.popBackStack() }
     fun back() = when (s.step) {
         OrderStep.REVIEW -> vm.goTo(OrderStep.ITEMS)
-        OrderStep.ITEMS -> if (s.store != null) vm.goTo(OrderStep.VISIT) else if (s.isTruck) leave() else vm.goTo(OrderStep.STORE)
+        OrderStep.ITEMS -> if (s.isPhone) vm.goTo(OrderStep.STORE) else if (s.store != null) vm.goTo(OrderStep.VISIT) else if (s.isTruck) leave() else vm.goTo(OrderStep.STORE)
         OrderStep.VISIT -> vm.goTo(OrderStep.STORE)
         OrderStep.STORE -> if (!s.isTruck) leave() else if (s.store != null) vm.goTo(OrderStep.ITEMS) else vm.walkIn()
     }
@@ -109,7 +109,8 @@ fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStac
         },
     ) {
         Column(Modifier.fillMaxSize()) {
-            StepBar(s.step, s.store, s.isTruck, onStore = { vm.goTo(OrderStep.STORE) })
+            StepBar(s.step, s.store, s.isTruck, s.isPhone, onStore = { vm.goTo(OrderStep.STORE) })
+            s.phone?.let { if (s.step == OrderStep.ITEMS || s.step == OrderStep.REVIEW) PhoneLine(it, vm::openPhoneDialog) }
             when (s.step) {
                 OrderStep.STORE -> StorePickerList(
                     storeQuery, vm::setStoreQuery, sections, downloaded, locating,
@@ -119,7 +120,10 @@ fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStac
                         { PrimaryButton("Walk-in customer (no store)", vm::walkIn, Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 4.dp)) }
                     } else null,
                 )
-                OrderStep.VISIT -> VisitPhotosPanel(visit, visitError ?: s.error, onTake = { camera = true }, onRemove = vm.visit::remove, modifier = Modifier.weight(1f))
+                OrderStep.VISIT -> VisitPhotosPanel(
+                    visit, visitError ?: s.error, onTake = { camera = true }, onRemove = vm.visit::remove, modifier = Modifier.weight(1f),
+                    extra = if (s.canOfferPhone) ({ PhoneOrderOffer(vm::openPhoneDialog) }) else null,
+                )
                 OrderStep.ITEMS -> ItemsStep(
                     s, itemQuery, items, wide,
                     onQuery = vm::setItemQuery,
@@ -134,6 +138,13 @@ fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStac
         }
     }
 
+    if (s.phoneDialog) {
+        PhoneOrderDialog(
+            ownerName = s.store?.ownerName, current = s.phone,
+            onContinue = vm::confirmPhone, onDismiss = vm::dismissPhoneDialog,
+            onPhotosInstead = if (s.phone != null) vm::usePhotosInstead else null,
+        )
+    }
     if (showAdd) {
         AddStoreDialog(
             saving, storeError, onDismiss = vm::closeAddStore, onSave = vm::addStore, initialName = storeQuery.trim(),
@@ -157,8 +168,8 @@ fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStac
 }
 
 @Composable
-private fun StepBar(step: OrderStep, store: Store?, truck: Boolean, onStore: () -> Unit) {
-    val labels = listOf(if (truck) "1  Customer" else "1  Store", "2  Photos", "3  Items", "4  Review")
+private fun StepBar(step: OrderStep, store: Store?, truck: Boolean, phone: Boolean, onStore: () -> Unit) {
+    val labels = listOf(if (truck) "1  Customer" else "1  Store", if (phone) "2  Phone" else "2  Photos", "3  Items", "4  Review")
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         labels.forEachIndexed { i, l ->
             val active = i == step.ordinal

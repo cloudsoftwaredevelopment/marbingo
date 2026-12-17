@@ -46,12 +46,19 @@ data class NewOrderState(
     /** Orders only (0.15): discount (5|10|20) and payment terms (30|60) to ask a manager for; null = none. */
     val discountRequested: Int? = null,
     val termsRequested: Int? = null,
+    /** Orders only (0.18): booked by call/text/Viber/Messenger, so no photos. Null = a normal visit order. */
+    val phone: PhoneContact? = null,
+    /** The "Who ordered?" dialog is open. */
+    val phoneDialog: Boolean = false,
 ) {
+    val isPhone: Boolean get() = phone != null
+    /** The Photos step offers "Order by phone or message": orders only, nothing photographed yet. */
+    val canOfferPhone: Boolean get() = !isTruck && store != null && photoCount == 0 && phone == null && step == OrderStep.VISIT
     val asked: Boolean get() = discountRequested != null || termsRequested != null
     /** The discount if a manager approves it as asked (the store pays [total] until then). */
     val discountIfApproved: Long get() = Pricing.discountAmount(total, discountRequested ?: 0)
     /** A store was picked but its visit has no photo yet: the order can't go on. */
-    val needsPhotos: Boolean get() = store != null && photoCount == 0
+    val needsPhotos: Boolean get() = store != null && phone == null && photoCount == 0
     val total: Long get() = cart.sumOf { it.total }
     /** Units across all lines. */
     val count: Int get() = cart.sumOf { it.qty }
@@ -140,13 +147,13 @@ class NewOrderViewModel(private val deps: UiDeps, private val mode: OrderMode = 
      * Called once when the flow opens; a store uuid skips the store list. With [repeatUuid] ("Repeat last order") the
      * cart starts with that order's items and quantities at today's prices; items no longer in the catalog are left out.
      */
-    fun start(storeUuid: String?, repeatUuid: String? = null) {
+    fun start(storeUuid: String?, repeatUuid: String? = null, phone: Boolean = false) {
         if (started) return
         started = true
         if (storeUuid == null) { picker.locate(); return }
         viewModelScope.launch {
             val s = deps.stores.observe(storeUuid).first()
-            if (s != null) selectStore(s)
+            if (s != null) selectStore(s, openPhone = phone && mode == OrderMode.ORDER)
             if (repeatUuid != null && mode == OrderMode.ORDER) repeat(repeatUuid)
         }
     }
@@ -192,12 +199,49 @@ class NewOrderViewModel(private val deps: UiDeps, private val mode: OrderMode = 
     fun setStoreQuery(q: String) = picker.setQuery(q)
     fun setItemQuery(q: String) { _itemQuery.value = q }
     /** Picking a store starts (or resumes, within 2 h) its visit: straight to items if it already has photos, else to the Photos step. */
-    fun selectStore(s: Store) {
-        if (_state.value.store?.clientUuid != s.clientUuid) visit.leave()
-        _state.update { it.copy(store = s, step = OrderStep.VISIT, photoCount = 0) }
+    fun selectStore(s: Store) = selectStore(s, openPhone = false)
+
+    /** [openPhone] ("Phone order" on the store page): once the visit is known to have no photos, ask who ordered. */
+    private fun selectStore(s: Store, openPhone: Boolean) {
+        val same = _state.value.store?.clientUuid == s.clientUuid
+        if (same && _state.value.phone != null) { _state.update { it.copy(step = OrderStep.ITEMS, error = null) }; return }
+        if (!same) visit.leave()
+        _state.update { it.copy(store = s, step = OrderStep.VISIT, photoCount = 0, phone = if (same) it.phone else null) }
         viewModelScope.launch {
             val n = try { visit.start(s) } catch (e: CancellationException) { throw e } catch (e: Exception) { 0 }
-            _state.update { st -> if (st.store?.clientUuid == s.clientUuid && st.step == OrderStep.VISIT && n > 0) st.copy(step = OrderStep.ITEMS) else st }
+            _state.update { st ->
+                when {
+                    st.store?.clientUuid != s.clientUuid || st.step != OrderStep.VISIT -> st
+                    // A visit resumed within 2 h that already has photos goes straight on (no phone option then).
+                    n > 0 -> st.copy(step = OrderStep.ITEMS)
+                    openPhone && !st.isTruck -> st.copy(phoneDialog = true)
+                    else -> st
+                }
+            }
+        }
+    }
+
+    // --- phone orders (0.18) ---
+    fun openPhoneDialog() { if (!_state.value.isTruck && _state.value.store != null) _state.update { it.copy(phoneDialog = true) } }
+    fun dismissPhoneDialog() = _state.update { it.copy(phoneDialog = false) }
+    /**
+     * "Continue" in the phone dialog: both answers are required. First time (Photos step) the empty visit is forgotten and
+     * the order goes on to the items; from "Change" only the answers are replaced.
+     */
+    fun confirmPhone(name: String, via: PhoneVia?) {
+        val n = name.trim().take(PhoneContact.MAX_NAME)
+        val st = _state.value
+        if (n.isEmpty() || via == null || st.store == null || st.isTruck || (st.phone == null && st.photoCount > 0)) return
+        if (st.phone == null) visit.leave() // discardIfEmpty: no photo was taken
+        _state.update { it.copy(phone = PhoneContact(n, via), phoneDialog = false, step = if (it.step == OrderStep.VISIT) OrderStep.ITEMS else it.step, error = null) }
+    }
+    /** "Take photos instead": back to a normal visit order; the visit starts again. */
+    fun usePhotosInstead() {
+        val store = _state.value.store ?: return
+        _state.update { it.copy(phone = null, phoneDialog = false, step = OrderStep.VISIT, photoCount = 0, error = null) }
+        viewModelScope.launch {
+            val n = try { visit.start(store) } catch (e: CancellationException) { throw e } catch (e: Exception) { 0 }
+            _state.update { st -> if (st.store?.clientUuid == store.clientUuid && st.phone == null && st.step == OrderStep.VISIT && n > 0) st.copy(step = OrderStep.ITEMS) else st }
         }
     }
     fun goTo(step: OrderStep) {
@@ -311,7 +355,10 @@ class NewOrderViewModel(private val deps: UiDeps, private val mode: OrderMode = 
         _state.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
             try {
-                val id = deps.orders.place(store.clientUuid, s.cart, s.notes.trim().ifEmpty { null }, visit.uuid, s.discountRequested, s.termsRequested)
+                val id = deps.orders.place(
+                    store.clientUuid, s.cart, s.notes.trim().ifEmpty { null }, if (s.phone != null) null else visit.uuid,
+                    s.discountRequested, s.termsRequested, s.phone,
+                )
                 _state.update { it.copy(saving = false, savedUuid = id) }
             } catch (e: CancellationException) {
                 throw e

@@ -147,6 +147,8 @@ An agent may ask for an order **discount** of 5, 10 or 20% and/or **payment term
 | customers read | ✅ | ✅ | | ✅ |
 | customers create/edit | ✅ | ✅ | | ✅ (edit own) |
 | web POST /api/sales | ✅ | | ✅ | ✗ (removed) |
+| phone order (batch, `source: phone`) | ✅ | | | ✅ |
+| book an order on the web (`POST /api/orders`) | ✅ | ✅ | | |
 
 ## Out-of-stock block (0.17)
 
@@ -156,3 +158,26 @@ An agent may ask for an order **discount** of 5, 10 or 20% and/or **payment term
 - **All out:** if no line survives, the order is still saved (`ok: true`) with `status: "cancelled"` and `cancelledReason: "Out of stock: none of the items were in stock when this order reached the office."`. Its lines stay as requested.
 - **`stockCuts`** on every order (web and sync): `null`, or `[{ "itemId": 1, "name": "Item", "unit": "pc", "requested": 10, "accepted": 4 }]` (`accepted` 0 = line removed).
 - **Bulk count:** `POST /api/items/stock-count` (Manager, Inventory) body `{ "counts": [{ "itemId": 1, "qty": 24 }] }` (1–1000 unique items, `qty` = counted on hand, integer ≥ 0). Items whose qty differs are set and get an `adjustment` stock move, all in one transaction. Returns `{ "changed": n, "items": [ ...changed items ] }`; 400 for bad input or unknown item, 409 if stock changed meanwhile.
+
+## Phone orders (0.18)
+
+A store calls, texts or messages to order. The agent books it in the app without a visit (no photos), or office staff book it on the website for an agent. Phone orders are **labelled, never blocked**: they deliver like any order, and discount/terms approval, the out-of-stock block and stock trimming apply as usual.
+
+- **Order fields** (every Order on the web and in the sync pull; `storeOrders` get `source` only):
+  `source: "visit" | "phone"` (default `visit`; all older orders), `contactName: string | null` (who ordered), `contactVia: "call" | "text" | "viber" | "messenger" | null`, `bookedBy: { id, firstName, lastName } | null` (set when office staff booked it on the website; `agent` is then the agent it was booked for).
+- **Batch** (`POST /api/orders/batch`): an order may carry `"source": "phone"`, `"contactName"` (trimmed, 1–80 chars, required) and `"contactVia"` (one of the four, required). Bad or missing values fail that order (`ok: false`, e.g. `"Say who ordered."`, `"Pick how they ordered: call, text, Viber or Messenger."`). Phone orders store no `visitClientUuid` (ignored if sent). No `source` (apps ≤ 0.17) = `visit`; `contactName`/`contactVia` are ignored for visit orders.
+- **Book on the website:** `POST /api/orders` (MANAGER, INVENTORY)
+  ```jsonc
+  { "clientUuid": "…",            // made by the browser; a repeat returns the same order (200), never a duplicate
+    "customerId": 3, "agentId": 6,  // an active AGENT, or the booking user themselves ("Office (me)")
+    "contactName": "Maria", "contactVia": "viber",
+    "lines": [ { "itemId": 1, "qty": 20 } ], "notes": null,
+    "discountRequested": 10, "termsRequested": 30 }   // optional; a MANAGER's are approved at once, an INVENTORY user's wait (approval: pending)
+  ```
+  → 201 `{ order }` (200 on a repeat). 400 `{ error, fields }` for a bad store (unknown, inactive or merged → use the kept store), agent, contact, lines or terms; the same line rules, pricing and stock trimming as the batch. `orderedAt` = now, `source = phone`, `bookedById` = the user.
+- **Booking form help:** `GET /api/orders/book-options?customerId=3` (MANAGER, INVENTORY) → `{ agents: [{ id, name }], defaultAgentId: 6 | null }` — active AGENTs A–Z; the default is the agent of the store's latest order or visit (null if none).
+- **List filter:** `GET /api/orders?source=phone|visit` (combines with the other filters).
+- **Where the agent was:** `GET /api/orders/:id` adds `where` for phone orders booked on the tablet, for office staff only: `{ at, distanceM, atStore }` from the agent's tracked point nearest `orderedAt` within ±10 min (`atStore` = within 75 m of the store's pin), or `null` (no point, or the store has no pin). Office-booked orders and visit orders get `where: null`.
+- **Map:** phone orders don't count as proof that a GPS stop was a real stop (`lib/stopRecompute.js` only uses visit orders), so an order taken in traffic leaves the stop as traffic.
+- **Tablet sync:** an order the office booked for an agent arrives on that agent's tablet in the normal pull (it is theirs: `agentId`), with `bookedBy` set; the tablet shows it like its own.
+

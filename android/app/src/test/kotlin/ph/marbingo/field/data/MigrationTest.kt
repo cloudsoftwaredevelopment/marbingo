@@ -18,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import ph.marbingo.field.data.db.*
 
 /**
- * Room schema 1 -> ... -> 9 (and from 2, 3, 6, 7, 8) with queued work on the device. A v1 database is built by hand with the exact SQL Room
+ * Room schema 1 -> ... -> 10 (and from 2, 3, 6, 7, 8, 9) with queued work on the device. A v1 database is built by hand with the exact SQL Room
  * generated for version 1 (exportSchema is off, so MigrationTestHelper has no JSON to read), filled, then opened by Room with MIGRATION_1_2.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -103,7 +103,7 @@ class MigrationTest {
             columns("location_points"),
         )
         assertTrue(columns("tracking_meta").containsAll(listOf("scheduleDays", "consentAt", "consentSynced", "lastFixAt", "lastUploadAt")))
-        assertEquals(9, sql.version)
+        assertEquals(10, sql.version)
     }
 
     /** v6: visit tables exist, queued orders keep working and get a null visit link; visits/photos round-trip. */
@@ -153,7 +153,7 @@ class MigrationTest {
         val meta = d.syncMeta().get()!!
         assertNull(meta.since); assertEquals(9000L, meta.lastSyncedAt)
         assertEquals("o-1", d.orders().pendingForPush().single().order.clientUuid)
-        assertEquals(9, d.openHelper.writableDatabase.version)
+        assertEquals(10, d.openHelper.writableDatabase.version)
 
         // Store history round-trip: replace, newest first, activity across own orders, others' orders and visits.
         val so = d.storeOrders()
@@ -193,7 +193,7 @@ class MigrationTest {
         v7.close()
 
         val d = open() // MIGRATION_7_8 only
-        assertEquals(9, d.openHelper.writableDatabase.version)
+        assertEquals(10, d.openHelper.writableDatabase.version)
         val sql = d.openHelper.writableDatabase
         val cols = sql.query("PRAGMA table_info(orders)").use { c -> buildSet { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name"))) } }
         assertTrue(cols.containsAll(listOf("subtotal", "discountRequested", "termsRequested", "discountPct", "discount", "termsDays", "approval", "approvalNote", "invoiceJson")))
@@ -238,7 +238,7 @@ class MigrationTest {
 
         val d = open() // MIGRATION_8_9 only
         val sql = d.openHelper.writableDatabase
-        assertEquals(9, sql.version)
+        assertEquals(10, sql.version)
         val cols = sql.query("PRAGMA table_info(orders)").use { c -> buildSet { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name"))) } }
         assertTrue(cols.contains("stockCutsJson"))
         val metaCols = sql.query("PRAGMA table_info(sync_meta)").use { c -> buildSet { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name"))) } }
@@ -278,6 +278,38 @@ class MigrationTest {
         assertEquals(10, lines)
     }
 
+    @Test fun v9ToV10AddsPhoneOrderColumns() = runBlocking {
+        createV1()
+        val v9 = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(ctx).name(name).callback(object : SupportSQLiteOpenHelper.Callback(9) {
+                override fun onCreate(db: SupportSQLiteDatabase) = error("the v1 file exists")
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                    listOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).forEach { it.migrate(db) }
+                }
+            }).build()
+        )
+        v9.writableDatabase.execSQL(
+            "INSERT INTO orders (clientUuid, serverId, customerClientUuid, storeName, status, syncState, syncError, attempts, orderedAt, total, " +
+                "notes, deliveredAt, cancelledReason, agentName, updatedAt, visitClientUuid, subtotal, approval) " +
+                "VALUES ('o-9', NULL, 'c-synced', 'Aling Nena', 'PENDING', 'QUEUED', NULL, 0, 4000, 777, NULL, NULL, NULL, 'Ramon', 5000, 'v-1', 777, 'NONE')"
+        )
+        v9.close()
+
+        val d = open() // MIGRATION_9_10 only
+        val sql = d.openHelper.writableDatabase
+        assertEquals(10, sql.version)
+        val cols = sql.query("PRAGMA table_info(orders)").use { c -> buildSet { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name"))) } }
+        assertTrue(cols.containsAll(listOf("source", "contactName", "contactVia", "bookedByName")))
+
+        // Queued orders survive and are visit orders; nothing else changed.
+        assertEquals(setOf("o-1", "o-9"), d.orders().pendingForPush().map { it.order.clientUuid }.toSet())
+        val o = d.orders().get("o-9")!!
+        assertEquals("VISIT", o.source); assertNull(o.contactName); assertNull(o.contactVia); assertNull(o.bookedByName)
+        assertEquals(777L, o.total); assertEquals("v-1", o.visitClientUuid)
+        val m = d.orders().observe("o-9").first()!!.toModel()
+        assertFalse(m.isPhone)
+    }
+
     private fun createV2() {
         val file = ctx.getDatabasePath(name).also { it.parentFile?.mkdirs() }
         val raw = SQLiteDatabase.openOrCreateDatabase(file, null)
@@ -299,7 +331,7 @@ class MigrationTest {
         createV2()
         val d = open()
         val sql = d.openHelper.writableDatabase
-        assertEquals(9, sql.version)
+        assertEquals(10, sql.version)
 
         // Queued and synced orders with their lines are untouched; breakdown columns start null.
         val queued = d.orders().pendingForPush().single()
@@ -355,7 +387,7 @@ class MigrationTest {
         createV3()
         val d = open()
         val sql = d.openHelper.writableDatabase
-        assertEquals(9, sql.version)
+        assertEquals(10, sql.version)
 
         // Nothing existing is touched (a destructive migration would have wiped these).
         val order = d.orders().pendingForPush().single()

@@ -89,6 +89,8 @@ interface OrderRepository {
     suspend fun place(
         storeClientUuid: String, lines: List<CartLine>, notes: String?, visitClientUuid: String? = null,
         discountRequested: Int? = null, termsRequested: Int? = null,
+        /** 0.18: booked by call/text/Viber/Messenger: no visit, no photos ([visitClientUuid] is ignored). */
+        phone: PhoneContact? = null,
     ): String
     /** Cancels a pending order (online if synced; a queued order is just removed). */
     suspend fun cancel(clientUuid: String, reason: String)

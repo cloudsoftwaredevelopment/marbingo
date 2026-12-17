@@ -172,7 +172,7 @@ export default [
     summary: 'See every order a store placed (yours and other agents\'), its visits and details, and start a new order or repeat the last one.',
     keywords: ['store', 'history', 'previous orders', 'past orders', 'repeat', 'reorder', 'last order', 'same as last time', 'visits', 'details', 'tindahan'],
     blocks: [
-      { type: 'p', text: 'Open **Stores** and tap a store. The top card shows the store and its **Last order** (date and who took it). Below are the buttons **New order**, **Repeat last order** and **Log visit (photos only)**, then three tabs.' },
+      { type: 'p', text: 'Open **Stores** and tap a store. The top card shows the store and its **Last order** (date and who took it). Below are the buttons **New order**, **Phone order** (the store ordered by call, text, Viber or Messenger: [[app-phone-order|Order by phone or message]]), **Repeat last order** and **Log visit (photos only)**, then three tabs.' },
       { type: 'h', text: 'Orders tab' },
       { type: 'p', text: 'Every order for this store, newest first, with its date, status (Pending, Delivered, Cancelled), total and the items ("Jasmine rice ×25, Cooking oil 1L ×6, +2 more"). Your own orders say **you**: tap one to open it. Orders by other agents say **by** and their name: tap one to see all its items. They are read-only.' },
       { type: 'note', text: 'Other agents\' orders come with the sync: the last 10 per store from the past 6 months. They appear after the tablet has been online once.' },
@@ -198,7 +198,7 @@ export default [
       { type: 'steps', items: [
         'Tap **New order** (on Home or the menu).',
         'Step 1: pick the store. With the search box empty the list shows **Nearby** (pinned stores within 300 m, closest first), **Recent** (stores ordered or visited in the last 30 days) and **All stores** A–Z. Each store shows its **Last order** date. Or type in **Search stores**: any words, in any order, from the name, owner, address or phone ("nena bantayan", "4482"). Only if the shop is not there, tap **Add store** (see [[app-add-store|Add a store]]).',
-        'Step 2: take at least one photo of the store and its products, then tap **Continue to items**. See [[app-visit-photos|Visit photos]].',
+        'Step 2: take at least one photo of the store and its products, then tap **Continue to items**. See [[app-visit-photos|Visit photos]]. (If the store ordered by phone, tap **Order by phone or message** instead: no photos. See [[app-phone-order|Order by phone or message]].)',
         'Step 3: find items by typing in the search box, or tap **Scan barcode** and point the camera at the barcode. Tap an item to add it.',
         'Use the minus and plus buttons to change the quantity. Tap the red bin to remove an item.',
         'Tap **Review order**.',
@@ -217,7 +217,33 @@ export default [
       { type: 'h', text: 'No signal?' },
       { type: 'p', text: 'No problem. The order is saved on the tablet with a **Waiting to sync** label and sends itself later. See [[app-sync-status|Sync status and delivery]]. After saving, the order slip opens so you can print or share it ([[app-print-share|Print or share]]).' },
       { type: 'tip', text: 'If you leave before saving, the app asks **Discard this order?**. Tap **Discard** only if you want to lose the items you added.' },
+      { type: 'tip', text: 'The store called or messaged you and you are not there? Use **Order by phone or message** on step 2, or **Phone order** on the store page. No photo is needed ([[app-phone-order|Order by phone or message]]).' },
       { type: 'tip', text: 'Store orders the same things every time? Open the store and tap **Repeat last order** to start with last time\'s items at today\'s prices ([[app-store-page|A store\'s page]]).' },
+    ],
+  },
+  {
+    id: 'app-phone-order',
+    title: 'Order by phone or message',
+    app: 'android', category: OS, roles: AA,
+    summary: 'A store called, texted or messaged you to order? Book it from anywhere without photos. Say who ordered and how.',
+    keywords: ['phone order', 'call', 'text', 'viber', 'messenger', 'no photo', 'not at the store', 'by phone', 'booked by office', 'tumawag', 'order by message'],
+    blocks: [
+      { type: 'p', text: 'Sometimes the store manager calls, texts or messages you on Viber or Messenger to order instead of waiting for your visit. You can book that order on the tablet wherever you are. No visit photos are needed, because you were not visiting.' },
+      { type: 'h', text: 'Book a phone order' },
+      { type: 'steps', items: [
+        'Open the store under **Stores** and tap **Phone order**. Or start **New order**, pick the store, and on the Photos step tap **Order by phone or message**.',
+        'Under **Who ordered?** check the name. It is filled in with the store\'s owner; change it to the person who really ordered. This is required.',
+        'Under **How did they order?** tap **Call**, **Text**, **Viber** or **Messenger**. This is required too.',
+        'Tap **Continue**. The step bar now says **2  Phone**, and a line "By phone: Maria · Viber" shows with a **Change** button.',
+        'Add the items, check the price and tap **Save order**, as in [[app-take-order|Take an order]]. Discounts, payment terms and the out-of-stock limits work the same ([[app-discount-terms|Discounts and payment terms]]).',
+      ] },
+      { type: 'p', text: 'Changed your mind? Tap **Change**, then **Take photos instead** to go back to a normal visit order with photos.' },
+      { type: 'note', text: 'If you already took photos at this store in the last 2 hours, the phone option is not offered: the order uses that visit. It is not offered when selling from the truck either.' },
+      { type: 'h', text: 'What the office sees' },
+      { type: 'p', text: 'The order is labelled **By phone** with who ordered and how, and the office can see where you were when you booked it. The slip and printout say "By phone: Maria (Viber)". It is delivered like any other order. It does not count as proof that you visited the store.' },
+      { type: 'h', text: 'Orders the office books for you' },
+      { type: 'p', text: 'Office staff can also book a phone order for you on the website. It arrives on your tablet at the next sync, shows **By phone**, and says **Booked by office: Ana**. It is your order, so you see it under **Orders** like the others. See [[orders-book-phone-order|Book a phone order for a store]] for what the office does.' },
+      { type: 'warn', text: 'Use it only when the store really ordered by call or message. A store you are standing in needs the visit photos.' },
     ],
   },
   {
@@ -254,6 +280,7 @@ export default [
     keywords: ['photo', 'picture', 'camera', 'visit', 'evidence', 'proof', 'log visit', 'litrato', 'kuha ng picture', 'policy'],
     blocks: [
       { type: 'p', text: 'Company policy: each time you visit a store, take at least one photo of the store and its products as proof of the visit.' },
+      { type: 'note', text: 'The one exception is an order the store gave you by call, text, Viber or Messenger. That is not a visit, so it needs no photo: use **Order by phone or message** on the Photos step ([[app-phone-order|Order by phone or message]]).' },
       { type: 'h', text: 'When you take an order' },
       { type: 'steps', items: [
         'Pick the store. The **2  Photos** step opens.',

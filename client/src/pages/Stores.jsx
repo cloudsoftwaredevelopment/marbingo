@@ -5,6 +5,7 @@ import { num, peso, pesoWhole, orderTotal } from '../lib/format';
 import { matchReasons, personName } from '../lib/stores';
 import { useAuth } from '../context/AuthContext';
 import { can } from '../lib/roles';
+import { isPhone } from '../lib/phoneOrders';
 import VisitCard from '../components/VisitCard';
 import { useVisits } from './Visits';
 import '../styles/forms.css';
@@ -231,6 +232,9 @@ function Detail({ id, onChanged, onOpen, onMerged }) {
           ))}
         </section>
       )}
+      {can(user, 'orderBook') && d.customer.active && !merged && (
+        <p style={{ margin: 0 }}><Link className="btn btn-secondary btn-sm" to={`/orders/new?store=${d.customer.id}`}>Book an order for this store</Link></p>
+      )}
       {canMerge && <MergeBox d={d} suggestions={d.matches || []} onMerged={onMerged} />}
       <div className="grid-fit" style={{ '--min': '140px' }}>
         {[['Orders', num(t.orderCount)], ['Pending', num(t.pendingCount)], ['Total delivered', pesoWhole(t.totalDelivered)],
@@ -261,7 +265,7 @@ function Detail({ id, onChanged, onOpen, onMerged }) {
             <tbody>
               {d.orders.map((o) => (
                 <tr key={o.id}>
-                  <td className="ref">#{o.id}</td>
+                  <td className="ref">#{o.id}{isPhone(o) && <span className="badge badge-none" style={{ marginLeft: 6 }}>By phone</span>}</td>
                   <td>{dFmt.format(new Date(o.orderedAt))}</td>
                   <td>{personName(o.agent)}</td>
                   <td><span className={'badge ' + (BADGE[o.status] || 'badge-none')}>{o.status[0].toUpperCase() + o.status.slice(1)}</span></td>

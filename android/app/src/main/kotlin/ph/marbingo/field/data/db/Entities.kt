@@ -92,6 +92,11 @@ data class OrderEntity(
     val invoiceJson: String? = null,
     // v9 (0.17): lines the server cut to the stock on hand (JSON list of StockCutDto), null = none.
     val stockCutsJson: String? = null,
+    // v10 (0.18): phone orders. source is OrderSource.name; contactVia is PhoneVia.name; bookedByName = office staff who booked it for the agent.
+    val source: String = "VISIT",
+    val contactName: String? = null,
+    val contactVia: String? = null,
+    val bookedByName: String? = null,
 )
 
 @Entity(

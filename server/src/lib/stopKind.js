@@ -203,7 +203,7 @@ function classifyStop(stop, dayPoints, ctx = {}) {
     score = Math.min(score, 5);
     kind = realKind;
     if (atStore) reasons.unshift({ code: 'store', text: 'At a store' });
-    if (proof.length) reasons.unshift({ code: 'evidence', text: `A ${proof.join(', ')} was recorded during the stop` });
+    if (proof.length) reasons.unshift({ code: 'evidence', text: `${/^[aeiou]/.test(proof[0]) ? 'An' : 'A'} ${proof.join(', ')} was recorded during the stop` });
   }
   if (ctx.label === 'traffic' || ctx.label === 'stop') {
     score = ctx.label === 'traffic' ? 100 : 0;

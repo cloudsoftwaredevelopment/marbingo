@@ -1,3 +1,4 @@
+import { Link, useSearchParams } from 'react-router-dom';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api, { apiError } from '../lib/api';
@@ -8,6 +9,7 @@ import { priceQty, discountAmount } from '../lib/pricing';
 import {
   addDays, askedLabel, approvalChip, dayLabel, discountChoices, grantedLabel, invoiceChip, manilaToday, termsChoices, termsLabel,
 } from '../lib/terms';
+import { isPhone, sourceLine, whereLabel } from '../lib/phoneOrders';
 import { cutLabel, hasStockCuts } from '../lib/stock';
 import '../styles/forms.css';
 import '../styles/orders.css';
@@ -175,6 +177,7 @@ function Slip({ order, shop }) {
       <div>Order #{order.id}</div>
       <div>{fmtDT(order.orderedAt)}</div>
       <div>Agent: {fullName(order.agent)}</div>
+      {isPhone(order) && <div>{sourceLine(order)}</div>}
       <hr />
       <div><strong>{c.name}</strong></div>
       {c.address && <div>{c.address}</div>}
@@ -355,6 +358,24 @@ function ApprovalPanel({ order, canDecide, onDone }) {
   );
 }
 
+// Office only: where the agent was when a phone order was booked on the tablet (from GET /orders/:id).
+// Only for phone orders taken on the tablet (office-booked ones have no agent location to show).
+function WhereChip({ id, agent, enabled }) {
+  const [where, setWhere] = useState(undefined); // undefined = not loaded yet
+  useEffect(() => {
+    if (!enabled) return undefined;
+    let live = true;
+    api.get(`/orders/${id}`).then((r) => { if (live) setWhere(r.data.where ?? null); }).catch(() => {});
+    return () => { live = false; };
+  }, [id, enabled]);
+  if (where === undefined) return null;
+  // null = no tracked point within 10 min of the booking, or the store has no pin.
+  const text = where === null ? 'No location for that time' : whereLabel(where, agent?.firstName);
+  if (!text) return null;
+  const atStore = !!(where && where.atStore);
+  return <span className={'badge ' + (atStore ? 'badge-low' : 'badge-none')}>{atStore ? `Agent was at the store · ${text}` : text}</span>;
+}
+
 const shownTotal = orderTotal;
 
 export default function Orders() {
@@ -362,7 +383,10 @@ export default function Orders() {
   const actions = can(user, 'orderActions');
   const approver = can(user, 'orderApprove');
   const isAgent = user?.role === 'AGENT';
-  const [status, setStatus] = useState('pending');
+  const [sp] = useSearchParams();
+  const openParam = Number(sp.get('open')) || null;
+  const [status, setStatus] = useState(openParam ? 'all' : 'pending');
+  const [source, setSource] = useState('');
   const [agentId, setAgentId] = useState('');
   const [store, setStore] = useState('');
   const [from, setFrom] = useState('');
@@ -372,7 +396,7 @@ export default function Orders() {
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState('');
   const [ok, setOk] = useState('');
-  const [open, setOpen] = useState(null);
+  const [open, setOpen] = useState(openParam);
   const [dialog, setDialog] = useState(null); // { kind, order }
   const [slip, setSlip] = useState(null);
 
@@ -381,13 +405,14 @@ export default function Orders() {
     if (status === 'approval') params.approval = 'pending';
     else if (status !== 'all') params.status = status;
     if (agentId) params.agentId = agentId;
+    if (source) params.source = source;
     if (from) params.from = from;
     if (to) params.to = to;
     return api.get('/orders', { params })
       .then((r) => { setData(r.data); setFailure(''); })
       .catch((e) => setFailure(apiError(e).message))
       .finally(() => setLoading(false));
-  }, [status, agentId, from, to]);
+  }, [status, agentId, source, from, to]);
 
   useEffect(() => { setLoading(true); load(); }, [load]);
 
@@ -430,9 +455,12 @@ export default function Orders() {
 
   return (
     <>
-      <header className="page-head">
-        <p className="eyebrow">Field sales</p>
-        <h1 className="page-title">{isAgent ? 'My orders' : 'Orders'}</h1>
+      <header style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16 }}>
+        <div className="page-head">
+          <p className="eyebrow">Field sales</p>
+          <h1 className="page-title">{isAgent ? 'My orders' : 'Orders'}</h1>
+        </div>
+        {can(user, 'orderBook') && <Link className="btn btn-primary" to="/orders/new">Book an order</Link>}
       </header>
 
       {ok && (
@@ -462,6 +490,14 @@ export default function Orders() {
             </div>
           )}
           <div className="fld">
+            <label htmlFor="f-source">How taken</label>
+            <select id="f-source" className="select" value={source} onChange={(e) => setSource(e.target.value)}>
+              <option value="">All</option>
+              <option value="visit">At the store</option>
+              <option value="phone">By phone</option>
+            </select>
+          </div>
+          <div className="fld">
             <label htmlFor="f-store">Store</label>
             <input id="f-store" type="search" className="input" placeholder="Search stores" value={store} onChange={(e) => setStore(e.target.value)} />
           </div>
@@ -480,8 +516,8 @@ export default function Orders() {
         {!data && loading ? (
           <p className="empty">Loading orders…</p>
         ) : orders.length === 0 ? (
-          <p className="empty">{!store && !agentId && !from && !to && status === 'pending' ? 'No pending orders.'
-            : !store && !agentId && !from && !to && status === 'approval' ? 'No discounts or payment terms waiting for approval.'
+          <p className="empty">{!store && !agentId && !source && !from && !to && status === 'pending' ? 'No pending orders.'
+            : !store && !agentId && !source && !from && !to && status === 'approval' ? 'No discounts or payment terms waiting for approval.'
               : 'No orders match these filters.'}</p>
         ) : (
           <div className="table-wrap">
@@ -509,6 +545,7 @@ export default function Orders() {
                         <td>
                           <span className="chips">
                             <span className={'badge ' + (BADGE[o.status] || 'badge-none')}>{LABEL[o.status] || o.status}</span>
+                            {isPhone(o) && <span className="badge badge-none">By phone</span>}
                             {hasStockCuts(o) && <span className="badge badge-low">Stock cut</span>}
                             {o.status === 'pending' && approvalChip(o) && <span className={'badge ' + approvalChip(o).tone}>{approvalChip(o).text}</span>}
                             {o.status === 'delivered' && invoiceChip(o.invoice) && <span className={'badge ' + invoiceChip(o.invoice).tone}>{invoiceChip(o.invoice).text}</span>}
@@ -520,6 +557,8 @@ export default function Orders() {
                           <td colSpan={8}>
                             <div className="detail-box">
                               <div className="detail-meta">
+                                {isPhone(o) && <span>{sourceLine(o)}</span>}
+                                {isPhone(o) && !isAgent && !o.bookedBy && <WhereChip id={o.id} agent={o.agent} enabled />}
                                 {o.notes && <span>Notes: {o.notes}</span>}
                                 {o.status === 'delivered' && <span>Delivered {fmtDT(o.deliveredAt)}{o.deliveredBy ? ` by ${fullName(o.deliveredBy)}` : ''}</span>}
                                 {o.status === 'cancelled' && <span>Cancelled{o.cancelledReason ? `: ${o.cancelledReason}` : ''}</span>}

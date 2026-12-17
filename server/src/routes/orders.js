@@ -5,7 +5,8 @@ const { fail, wrap, idParam } = require('../lib/http');
 const { parseIso, startOfDay } = require('../lib/periods');
 const { packInclude, repriceLine } = require('../lib/packs');
 const { text, upsertCustomers } = require('../lib/customerSync');
-const { storeIdFor } = require('../lib/customerMerge');
+const { storeIdFor, resolveCustomer, resolveCustomerId } = require('../lib/customerMerge');
+const { parseSource, validateBooking, nearestPoint, whereWasAgent, WINDOW_MS } = require('../lib/phoneOrders');
 const {
   priceLine, mergeLines, deliveryQuantities, parseDate, orderInclude, shapeOrder,
 } = require('../lib/orders');
@@ -24,6 +25,60 @@ const seeOrders = requireRole('MANAGER', 'INVENTORY', 'AGENT');
 
 class OrderError extends Error {
   constructor(status, message) { super(message); this.status = status; }
+}
+
+// Creates a new order (the part shared by the tablet batch and the website booking). The caller has already
+// resolved the store and checked replays. `lines` = mergeLines().lines, `asked` = parseRequest() result,
+// `src` = { source, contactName?, contactVia? }, `user` = who is booking (decides discount/terms approval).
+// → { order } (shaped; `replay: true` if the clientUuid was taken by a concurrent request) | { error, field? }
+async function createOrder({
+  clientUuid, customerId, agentId, orderedAt, notes, visitClientUuid, cancelReason, lines: askedLines, asked, src, bookedById, user,
+}) {
+  if (!customerId) return { error: 'Unknown store.' };
+  const items = await prisma.item.findMany({ where: { id: { in: askedLines.map((l) => l.itemId) } }, include: packInclude });
+  const byId = new Map(items.map((i) => [i.id, i]));
+  const bad = askedLines.find((l) => !byId.has(l.itemId));
+  if (bad) return { error: `Unknown item ${bad.itemId}.`, field: 'lines' };
+  let lines = askedLines.map((l) => priceLine(byId.get(l.itemId), l.qty));
+  // 0.17: with the switch on, a new order is trimmed to the stock on hand (replays are never trimmed).
+  let stockCuts = null;
+  let allOut = false;
+  if (!cancelReason && await blockOutOfStock(prisma)) {
+    const { kept, cuts } = trimToStock(askedLines, byId);
+    if (cuts.length) stockCuts = cuts;
+    if (kept.length) lines = kept.map((l) => priceLine(byId.get(l.itemId), l.qty));
+    else allOut = true; // keep the lines as asked, but the order is cancelled
+  }
+  const subtotal = lines.reduce((n, l) => n + l.lineTotal, 0);
+  const phone = src.source === 'phone';
+
+  try {
+    const created = await prisma.order.create({
+      data: {
+        clientUuid, customerId, agentId, orderedAt, notes,
+        // Phone orders have no visit (no photos); visit orders keep the tablet's visit link.
+        visitClientUuid: phone ? null : visitClientUuid,
+        source: src.source,
+        ...(phone ? { contactName: src.contactName, contactVia: src.contactVia } : {}),
+        ...(bookedById ? { bookedById } : {}),
+        // Cancelled on the device before it ever synced: record it so it can never be delivered.
+        ...(cancelReason ? { status: 'cancelled', cancelledReason: cancelReason } : {}),
+        ...(allOut ? { status: 'cancelled', cancelledReason: ALL_OUT_REASON } : {}),
+        ...(stockCuts ? { stockCuts } : {}),
+        ...initialTerms(subtotal, asked, user),
+        lines: { create: lines },
+      },
+      include: orderInclude,
+    });
+    return { order: shapeOrder(created) };
+  } catch (e) {
+    if (e.code === 'P2002') {
+      const dup = await prisma.order.findUnique({ where: { clientUuid }, include: orderInclude });
+      if (dup) return { order: shapeOrder(dup), replay: true };
+    }
+    console.error(e);
+    return { error: 'Could not save this order.' };
+  }
 }
 
 async function processOrder(o, user, customerIds) {
@@ -55,47 +110,18 @@ async function processOrder(o, user, customerIds) {
   // Discount / payment terms asked on the tablet (0.15); absent from older apps.
   const asked = parseRequest(o);
   if (asked.error) return fail_(asked.error);
-  const items = await prisma.item.findMany({ where: { id: { in: merged.lines.map((l) => l.itemId) } }, include: packInclude });
-  const byId = new Map(items.map((i) => [i.id, i]));
-  const bad = merged.lines.find((l) => !byId.has(l.itemId));
-  if (bad) return fail_(`Unknown item ${bad.itemId}.`);
-  let lines = merged.lines.map((l) => priceLine(byId.get(l.itemId), l.qty));
-  // 0.17: with the switch on, a new order is trimmed to the stock on hand (replays returned above are untouched).
-  let stockCuts = null;
-  let allOut = false;
-  if (!cancelReason && await blockOutOfStock(prisma)) {
-    const { kept, cuts } = trimToStock(merged.lines, byId);
-    if (cuts.length) stockCuts = cuts;
-    if (kept.length) lines = kept.map((l) => priceLine(byId.get(l.itemId), l.qty));
-    else allOut = true; // keep the lines as asked, but the order is cancelled
-  }
-  const subtotal = lines.reduce((n, l) => n + l.lineTotal, 0);
+  // 0.18: phone orders carry who ordered and how; apps <= 0.17 send nothing = visit.
+  const src = parseSource(o);
+  if (src.error) return fail_(src.error);
 
-  try {
-    const created = await prisma.order.create({
-      data: {
-        clientUuid, customerId, agentId: user.id,
-        orderedAt: parseDate(o.orderedAt, new Date()),
-        notes: text(o.notes),
-        visitClientUuid: typeof o.visitClientUuid === 'string' && o.visitClientUuid.trim() ? o.visitClientUuid.trim().slice(0, 64) : null,
-        // Cancelled on the device before it ever synced: record it so it can never be delivered.
-        ...(cancelReason ? { status: 'cancelled', cancelledReason: cancelReason } : {}),
-        ...(allOut ? { status: 'cancelled', cancelledReason: ALL_OUT_REASON } : {}),
-        ...(stockCuts ? { stockCuts } : {}),
-        ...initialTerms(subtotal, asked, user),
-        lines: { create: lines },
-      },
-      include: orderInclude,
-    });
-    return { clientUuid, ok: true, order: shapeOrder(created) };
-  } catch (e) {
-    if (e.code === 'P2002') {
-      const dup = await prisma.order.findUnique({ where: { clientUuid }, include: orderInclude });
-      if (dup) return { clientUuid, ok: true, order: shapeOrder(dup) };
-    }
-    console.error(e);
-    return fail_('Could not save this order.');
-  }
+  const r = await createOrder({
+    clientUuid, customerId, agentId: user.id,
+    orderedAt: parseDate(o.orderedAt, new Date()),
+    notes: text(o.notes),
+    visitClientUuid: typeof o.visitClientUuid === 'string' && o.visitClientUuid.trim() ? o.visitClientUuid.trim().slice(0, 64) : null,
+    cancelReason, lines: merged.lines, asked, src, user,
+  });
+  return r.error ? fail_(r.error) : { clientUuid, ok: true, order: r.order };
 }
 
 router.post('/batch', requireRole('MANAGER', 'AGENT'), wrap(async (req, res) => {
@@ -109,6 +135,73 @@ router.post('/batch', requireRole('MANAGER', 'AGENT'), wrap(async (req, res) => 
   const results = [];
   for (const o of orders) results.push(await processOrder(o, req.user, customerIds));
   res.json({ customers: saved, results });
+}));
+
+// Office staff book a phone order on the website for an agent (0.18).
+router.post('/', staff, wrap(async (req, res) => {
+  const v = validateBooking(req.body);
+  if (v.error) return fail(res, 400, v.error, v.fields);
+  const b = v.value;
+
+  // A repeat of the same booking (double click, retry) returns the order made the first time.
+  const existing = await prisma.order.findUnique({ where: { clientUuid: b.clientUuid }, include: orderInclude });
+  if (existing) {
+    if (existing.bookedById === req.user.id) return res.json({ order: shapeOrder(existing) });
+    return fail(res, 400, 'That order id is already used.', { clientUuid: 'That order id is already used.' });
+  }
+
+  const store = await prisma.customer.findUnique({ where: { id: b.customerId } });
+  if (!store) return fail(res, 400, 'Store not found.', { customerId: 'Store not found.' });
+  if (store.mergedIntoId) {
+    const kept = await resolveCustomer({ id: store.id });
+    const msg = kept && kept.id !== store.id
+      ? `“${store.name}” was merged into “${kept.name}”. Book the order on “${kept.name}”.`
+      : `“${store.name}” was merged into another store. Book the order on the store that was kept.`;
+    return fail(res, 400, msg, { customerId: msg });
+  }
+  if (!store.active) return fail(res, 400, `“${store.name}” is inactive.`, { customerId: `“${store.name}” is inactive.` });
+
+  if (b.agentId !== req.user.id) {
+    const agent = await prisma.user.findFirst({ where: { id: b.agentId, role: 'AGENT', active: true }, select: { id: true } });
+    if (!agent) return fail(res, 400, 'Pick an active agent.', { agentId: 'Pick an active agent.' });
+  }
+
+  const r = await createOrder({
+    clientUuid: b.clientUuid, customerId: store.id, agentId: b.agentId, orderedAt: new Date(), notes: b.notes,
+    visitClientUuid: null, cancelReason: null, lines: b.lines, asked: b.asked,
+    src: { source: 'phone', contactName: b.contactName, contactVia: b.contactVia },
+    bookedById: req.user.id, user: req.user,
+  });
+  if (r.error) return fail(res, r.field ? 400 : 500, r.error, r.field ? { [r.field]: r.error } : undefined);
+  if (r.replay) {
+    // Lost a race with the same booking from this user → return it; anyone else's id is taken.
+    if (r.order.bookedBy && r.order.bookedBy.id === req.user.id) return res.json({ order: r.order });
+    return fail(res, 400, 'That order id is already used.', { clientUuid: 'That order id is already used.' });
+  }
+  res.status(201).json({ order: r.order });
+}));
+
+// Help for the booking form: active agents A–Z, and the agent who last dealt with the store.
+router.get('/book-options', staff, wrap(async (req, res) => {
+  const users = await prisma.user.findMany({
+    where: { role: 'AGENT', active: true }, select: { id: true, firstName: true, lastName: true },
+    orderBy: [{ firstName: 'asc' }, { lastName: 'asc' }, { id: 'asc' }],
+  });
+  const agents = users.map((u) => ({ id: u.id, name: `${u.firstName} ${u.lastName}`.trim() }));
+  let defaultAgentId = null;
+  const raw = Number(req.query.customerId);
+  const customerId = Number.isInteger(raw) && raw > 0 ? await resolveCustomerId(raw) : null;
+  if (customerId) {
+    // Only active agents count: an order an office user booked for themselves ("Office (me)") doesn't reset it.
+    const agentId = { in: agents.map((a) => a.id) };
+    const [o, v] = await Promise.all([
+      prisma.order.findFirst({ where: { customerId, agentId }, orderBy: [{ orderedAt: 'desc' }, { id: 'desc' }], select: { agentId: true, orderedAt: true } }),
+      prisma.visit.findFirst({ where: { customerId, agentId }, orderBy: [{ startedAt: 'desc' }, { id: 'desc' }], select: { agentId: true, startedAt: true } }),
+    ]);
+    const latest = o && v ? (v.startedAt > o.orderedAt ? v : o) : (o || v);
+    if (latest) defaultAgentId = latest.agentId;
+  }
+  res.json({ agents, defaultAgentId });
 }));
 
 router.get('/pending-count', staff, wrap(async (req, res) => {
@@ -125,6 +218,7 @@ router.get('/', seeOrders, wrap(async (req, res) => {
   if (req.user.role === 'AGENT') where.agentId = req.user.id;
   else if (q.agentId !== undefined) where.agentId = Number(q.agentId) || -1;
   if (q.customerId !== undefined) where.customerId = Number(q.customerId) || -1;
+  if (q.source === 'phone' || q.source === 'visit') where.source = q.source;
   if (q.from || q.to) {
     const a = q.from ? parseIso(q.from) : null;
     const z = q.to ? parseIso(q.to) : null;
@@ -171,8 +265,25 @@ router.get('/:id', seeOrders, wrap(async (req, res) => {
   const order = await loadOrder(req, res);
   if (!order) return;
   // Office staff deciding a discount / terms see what the store already owes.
-  const store = req.user.role === 'AGENT' ? undefined : await customerBalance(order.customerId);
-  res.json({ order: shapeOrder(order), ...(store ? { storeBalance: store } : {}) });
+  const office = req.user.role !== 'AGENT';
+  const store = office ? await customerBalance(order.customerId) : undefined;
+  // 0.18: for a phone order taken on the tablet, where the agent was when it was booked (office only).
+  let where;
+  if (office) {
+    where = null;
+    if (order.source === 'phone' && !order.bookedById) {
+      const t = order.orderedAt.getTime();
+      const [points, pin] = await Promise.all([
+        prisma.locationPoint.findMany({
+          where: { agentId: order.agentId, recordedAt: { gte: new Date(t - WINDOW_MS), lte: new Date(t + WINDOW_MS) } },
+          select: { recordedAt: true, lat: true, lng: true },
+        }),
+        prisma.customer.findUnique({ where: { id: order.customerId }, select: { lat: true, lng: true } }),
+      ]);
+      where = whereWasAgent(nearestPoint(points, order.orderedAt), pin);
+    }
+  }
+  res.json({ order: shapeOrder(order), ...(store ? { storeBalance: store } : {}), ...(office ? { where } : {}) });
 }));
 
 // A manager grants the discount / payment terms the agent asked for, grants less, or declines (all zero).

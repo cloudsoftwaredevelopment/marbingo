@@ -44,3 +44,6 @@ bearer auth, offline idempotency by device-generated `clientUuid`. "Day" = Manil
 ## Retention
 The nightly job (`server/src/jobs/retention.js`) deletes photo files older than **365 days** (by `takenAt`) and marks
 the row (`deleted_at`, `path = null`); the visit and photo rows stay, shown as "Photo removed".
+
+## Phone orders (0.18)
+Orders with `source: "phone"` (a store called, texted or messaged the agent) have **no visit** (`visitClientUuid` is never stored) and need **no photos**. Only `source: "visit"` orders (the default) follow the photo policy above. See `docs/field-api.md` → Phone orders.

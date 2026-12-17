@@ -44,11 +44,14 @@ class OrderRepositoryImpl(
 
     override suspend fun place(
         storeClientUuid: String, lines: List<CartLine>, notes: String?, visitClientUuid: String?,
-        discountRequested: Int?, termsRequested: Int?,
+        discountRequested: Int?, termsRequested: Int?, phone: PhoneContact?,
     ): String {
         if (lines.isEmpty()) throw UserFacingException("Add at least one item.")
         if (discountRequested != null && discountRequested !in OrderTerms.DISCOUNTS) throw UserFacingException("Discount must be 5, 10 or 20%.")
         if (termsRequested != null && termsRequested !in OrderTerms.TERMS) throw UserFacingException("Payment terms must be 30 or 60 days.")
+        val contactName = phone?.name?.trim()
+        if (phone != null && contactName.isNullOrEmpty()) throw UserFacingException("Say who ordered.")
+        if (phone != null && contactName!!.length > PhoneContact.MAX_NAME) throw UserFacingException("The name is too long (80 letters at most).")
         if (lines.any { it.qty < 1 }) throw UserFacingException("Quantities must be at least 1.")
         val store = db.customers().get(storeClientUuid) ?: throw UserFacingException("Choose a store first.")
         val uuid = UUID.randomUUID().toString()
@@ -73,7 +76,10 @@ class OrderRepositoryImpl(
             orderedAt = t, total = subtotal, notes = notes?.trim()?.ifEmpty { null },
             deliveredAt = null, cancelledReason = null,
             agentName = user?.let { "${it.firstName} ${it.lastName}".trim() }, updatedAt = t,
-            visitClientUuid = visitClientUuid,
+            visitClientUuid = if (phone != null) null else visitClientUuid,
+            source = if (phone != null) "PHONE" else "VISIT",
+            contactName = if (phone != null) contactName else null,
+            contactVia = phone?.via?.name,
             subtotal = subtotal, discountRequested = discountRequested, termsRequested = termsRequested,
             approval = if (asked) Approval.PENDING.name else Approval.NONE.name,
         )

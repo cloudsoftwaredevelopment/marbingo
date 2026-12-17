@@ -54,7 +54,10 @@ import java.util.UUID
 
 /** Grid of the visit's photos with "Take photo". Used by the New order Photos step and the Log visit screen. */
 @Composable
-fun VisitPhotosPanel(visit: Visit?, error: String?, onTake: () -> Unit, onRemove: (String) -> Unit, modifier: Modifier = Modifier) {
+fun VisitPhotosPanel(visit: Visit?, error: String?, onTake: () -> Unit, onRemove: (String) -> Unit, modifier: Modifier = Modifier,
+    /** Extra card under the photo button (New order: "Order by phone or message"). */
+    extra: (@Composable () -> Unit)? = null,
+) {
     val photos = visit?.photos.orEmpty()
     var confirmRemove by remember { mutableStateOf<VisitPhoto?>(null) }
     Column(modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -77,6 +80,7 @@ fun VisitPhotosPanel(visit: Visit?, error: String?, onTake: () -> Unit, onRemove
             }
             error?.let { Spacer(Modifier.height(8.dp)); ErrorBanner(it) }
         }
+        extra?.invoke()
         if (photos.isEmpty()) EmptyState("No photos yet", "Photos are required before you can take the order.")
         else LazyVerticalGrid(
             GridCells.Adaptive(140.dp), Modifier.fillMaxWidth().weight(1f),

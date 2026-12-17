@@ -11,7 +11,7 @@ object Routes {
     const val SCAN = "scan"
     const val TRACKING_SETUP = "tracking-setup?forced={forced}"
 
-    const val NEW_ORDER = "neworder?store={store}&repeat={repeat}"
+    const val NEW_ORDER = "neworder?store={store}&repeat={repeat}&phone={phone}"
     const val STORE = "store/{uuid}"
     const val VISIT = "visit/{store}"
     const val ORDER = "order/{uuid}"
@@ -24,10 +24,13 @@ object Routes {
     const val SCAN_RESULT_KEY = "scanned_code"
 
     /** [repeatUuid]: start with the cart of that order (own or another agent's), at today's prices. */
-    fun newOrder(storeUuid: String? = null, repeatUuid: String? = null) = when {
-        storeUuid == null -> "neworder"
-        repeatUuid == null -> "neworder?store=${Uri.encode(storeUuid)}"
-        else -> "neworder?store=${Uri.encode(storeUuid)}&repeat=${Uri.encode(repeatUuid)}"
+    /** [phone]: open the "Who ordered?" dialog at once ("Phone order" on the store page); needs a store, works with [repeatUuid]. */
+    fun newOrder(storeUuid: String? = null, repeatUuid: String? = null, phone: Boolean = false): String {
+        if (storeUuid == null) return "neworder"
+        val sb = StringBuilder("neworder?store=${Uri.encode(storeUuid)}")
+        if (repeatUuid != null) sb.append("&repeat=${Uri.encode(repeatUuid)}")
+        if (phone) sb.append("&phone=1")
+        return sb.toString()
     }
     fun trackingSetup(forced: Boolean = false) = "tracking-setup?forced=$forced"
     fun store(uuid: String) = "store/${Uri.encode(uuid)}"
