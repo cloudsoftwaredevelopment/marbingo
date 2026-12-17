@@ -19,6 +19,7 @@ import ph.marbingo.field.data.db.TruckSaleEntity
 import ph.marbingo.field.data.db.TruckSaleLineEntity
 import ph.marbingo.field.data.db.TruckSaleWithLines
 import ph.marbingo.field.data.db.TruckStockEntity
+import ph.marbingo.field.data.db.StoreOrderDao
 import ph.marbingo.core.pricing.PartsJson
 import ph.marbingo.field.data.db.AppDatabase
 import ph.marbingo.field.data.db.CustomerEntity
@@ -349,6 +350,12 @@ class SyncEngine(
                 val (e, rows) = o.toEntities(db.orders().get(o.clientUuid), t)
                 db.orders().replace(e, rows)
             }
+            // Other agents' orders: store history only, pruned to what the server keeps sending.
+            for (o in resp.storeOrders) {
+                val (e, rows) = o.toEntities(t)
+                db.storeOrders().replace(e, rows)
+            }
+            db.storeOrders().prune(t - StoreOrderDao.KEEP_DAYS * DAY_MS)
             // The truck picture is replaced wholesale; no truck block means this agent has no truck (clear it).
             db.truck().replaceTruck(resp.truck?.toMeta(), resp.truck?.stock.orEmpty().map { TruckStockEntity(it.itemId, it.qty) })
             // An acceptance not yet sent wins over the server's older one (pushConsent retries it).

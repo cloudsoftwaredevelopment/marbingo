@@ -26,6 +26,7 @@ android {
 // the test reads it straight from there (path passed as a system property).
 android.testOptions.unitTests.all {
     it.systemProperty("pricing.vectors", rootProject.file("../docs/pricing-vectors.json").absolutePath)
+    it.systemProperty("storeMatch.vectors", rootProject.file("../docs/store-match-vectors.json").absolutePath)
 }
 
 // No Compose here: networking, DTOs, money and receipt formatting stay pure so their

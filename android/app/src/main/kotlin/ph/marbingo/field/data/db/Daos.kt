@@ -38,12 +38,9 @@ interface ItemDao {
 
 @Dao
 interface CustomerDao {
-    @Query(
-        "SELECT * FROM customers WHERE active = 1 AND (name LIKE '%' || :q || '%' OR ownerName LIKE '%' || :q || '%' " +
-            "OR phone LIKE '%' || :q || '%' OR address LIKE '%' || :q || '%') ORDER BY name COLLATE NOCASE"
-    )
-    fun search(q: String): Flow<List<CustomerEntity>>
-
+    @Query("SELECT * FROM customers WHERE active = 1 ORDER BY name COLLATE NOCASE")
+    fun allActive(): Flow<List<CustomerEntity>>
+    @Query("SELECT * FROM customers WHERE active = 1") suspend fun allActiveNow(): List<CustomerEntity>
     @Query("SELECT * FROM customers WHERE clientUuid = :uuid") fun observe(uuid: String): Flow<CustomerEntity?>
     @Query("SELECT * FROM customers WHERE clientUuid = :uuid") suspend fun get(uuid: String): CustomerEntity?
     @Query("SELECT * FROM customers WHERE dirty = 1") suspend fun dirty(): List<CustomerEntity>
@@ -88,6 +85,56 @@ interface OrderDao {
         deleteLines(o.clientUuid)
         upsert(o)
         insertLines(lines)
+    }
+}
+
+@Dao
+interface StoreOrderDao {
+    @Transaction @Query("SELECT * FROM store_orders WHERE customerClientUuid = :uuid ORDER BY orderedAt DESC")
+    fun forStore(uuid: String): Flow<List<StoreOrderWithLines>>
+
+    @Transaction @Query("SELECT * FROM store_orders WHERE clientUuid = :uuid")
+    suspend fun get(uuid: String): StoreOrderWithLines?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(o: StoreOrderEntity)
+    @Insert suspend fun insertLines(lines: List<StoreOrderLineEntity>)
+    @Query("DELETE FROM store_order_lines WHERE orderClientUuid = :uuid") suspend fun deleteLines(uuid: String)
+
+    /** Replaces an order and its lines. Call inside a transaction. */
+    @Transaction
+    suspend fun replace(o: StoreOrderEntity, lines: List<StoreOrderLineEntity>) {
+        deleteLines(o.clientUuid)
+        upsert(o)
+        insertLines(lines)
+    }
+
+    @Query(
+        "DELETE FROM store_orders WHERE orderedAt < :cutoff OR clientUuid NOT IN (SELECT s2.clientUuid FROM store_orders s2 " +
+            "WHERE s2.customerClientUuid = store_orders.customerClientUuid ORDER BY s2.orderedAt DESC LIMIT :perStore)"
+    )
+    suspend fun pruneOrders(cutoff: Long, perStore: Int)
+    @Query("DELETE FROM store_order_lines WHERE orderClientUuid NOT IN (SELECT clientUuid FROM store_orders)")
+    suspend fun pruneLines()
+
+    /** Drops what the server no longer sends: older than [cutoff], or beyond the newest [perStore] of a store. */
+    @Transaction
+    suspend fun prune(cutoff: Long, perStore: Int = PER_STORE) {
+        pruneOrders(cutoff, perStore)
+        pruneLines()
+    }
+
+    /** Last order per store (own orders and other agents', cancelled ones left out) and this agent's last visit. */
+    @Query(
+        "SELECT uuid AS customerClientUuid, MAX(o) AS lastOrderAt, MAX(v) AS lastVisitAt FROM (" +
+            "SELECT customerClientUuid AS uuid, orderedAt AS o, NULL AS v FROM orders WHERE status != 'CANCELLED' " +
+            "UNION ALL SELECT customerClientUuid, orderedAt, NULL FROM store_orders WHERE status != 'CANCELLED' " +
+            "UNION ALL SELECT customerClientUuid, NULL, startedAt FROM visits) GROUP BY uuid"
+    )
+    fun activity(): Flow<List<StoreActivityRow>>
+
+    companion object {
+        const val PER_STORE = 10
+        const val KEEP_DAYS = 180
     }
 }
 

@@ -125,6 +125,30 @@ data class OrderDto(
     val visitClientUuid: String? = null,
 )
 
+/** Another agent's order line, as store history (sync `storeOrders`, docs/field-api.md). */
+data class StoreOrderLineDto(
+    val itemId: Int,
+    val name: String,
+    val unit: String?,
+    val qty: Int,
+    val deliveredQty: Int? = null,
+    val lineTotal: Long,
+)
+
+/** Another agent's order for a store: read-only history on this tablet (newest 10 per store, 180 days). */
+data class StoreOrderDto(
+    val id: Int,
+    val clientUuid: String,
+    val status: String, // pending | delivered | cancelled
+    val customer: CustomerRefDto,
+    val agent: PersonDto?,
+    val orderedAt: String,
+    val deliveredAt: String? = null,
+    val updatedAt: String? = null,
+    val total: Long,
+    val lines: List<StoreOrderLineDto> = emptyList(),
+)
+
 data class SyncPullResponse(
     val serverTime: String,
     val items: List<ItemDto>,
@@ -136,6 +160,8 @@ data class SyncPullResponse(
     val trackingConsentAt: String? = null,
     /** Present only for an agent assigned to an active truck (docs/truck-api.md); null/absent otherwise. */
     val truck: TruckDto? = null,
+    /** Other agents' orders for store history (servers before 0.14 send none). */
+    val storeOrders: List<StoreOrderDto> = emptyList(),
 )
 
 data class CustomerInput(

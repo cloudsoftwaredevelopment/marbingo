@@ -19,6 +19,34 @@ object Sample {
         Item(4, "Instant noodles", null, "pc", "Snacks", 1300, 200, null, listOf(Pack(2, "Box", 24, 28000))),
     )
     val store = Store("store-1", 1, "Aling Nena Sari-Sari", "Nena Santos", "09171234567", "12 Mabini St", null, false)
+
+    /** A realistic list for the store pickers: [store] plus 19 more, some pinned near [FakeLocator]'s default fix. */
+    val manyStores: List<Store> = listOf(store.copy(lat = 10.72032, lng = 122.56214, locationAccuracy = 9.0)) + listOf(
+        Triple("Mang Berting Sari-Sari", "Alberto Ganzon", "Brgy. Daro"),
+        Triple("Tindahan ni Lourdes", "Lourdes Tacang", "Brgy. Piapi"),
+        Triple("JR Mini Mart", "Jun-Jun Sabando", "Brgy. Calindagan"),
+        Triple("Kuya Dodong Store", "Rodolfo Alingasa", "Brgy. Bagacay"),
+        Triple("Ate Beth Variety Store", "Elizabeth Fernandez", "Brgy. Taclobo"),
+        Triple("Mercy Grocery", "Mercedes Lacson", "Brgy. Looc"),
+        Triple("Sampaguita Sari-Sari", "Rosalinda Jalandoni", "Brgy. Camanjac"),
+        Triple("Bodega Uno", "Carlo Uy", "Public Market Stall 4"),
+        Triple("Dina's Store", "Dina Ramos", "Brgy. Junob"),
+        Triple("Eddie Mart", "Eduardo Lim", "Brgy. Talay"),
+        Triple("Fe Sari-Sari", "Fe Villanueva", "Brgy. Banilad"),
+        Triple("Gina Grocery", "Gina Cruz", "Brgy. Bantayan"),
+        Triple("Hilda Variety", "Hilda Sy", "Brgy. Tinago"),
+        Triple("Ines Store", "Ines Dela Pena", "Brgy. Cantil-e"),
+        Triple("Joy Mini Mart", "Joy Tan", "Brgy. Poblacion 3"),
+        Triple("Lito's Store", "Lito Garcia", "Brgy. Batinguel"),
+        Triple("Nanay Rosa Store", "Rosa Mendoza", "Brgy. Motong"),
+        Triple("Rico Hardware & Dry Goods", "Rico Chua", "Real St"),
+        Triple("Tita Carmen Sari-Sari", "Carmen Reyes", "Brgy. Lo-oc"),
+    ).mapIndexed { i, (name, owner, addr) ->
+        val near = i in 6..8 // Bodega Uno, Dina's, Mercy: around the corner from the agent
+        Store("store-${i + 2}", i + 2, name, owner, "0917 30${i + 10} ${4400 + i}", addr, null, false,
+            lat = if (near) 10.7202 + 0.0008 * (i - 5) else if (i % 3 == 0) 10.70 + i * 0.002 else null,
+            lng = if (near) 122.5621 else if (i % 3 == 0) 122.55 else null)
+    }
 }
 
 class FakeAuth(initial: Session? = Sample.session, var refuseUnlessForced: Boolean = false) : AuthRepository {
@@ -55,9 +83,17 @@ class FakeCatalog(private val items: List<Item> = Sample.items) : CatalogReposit
 
 class FakeStores(initial: List<Store> = listOf(Sample.store)) : StoreRepository {
     val all = MutableStateFlow(initial)
+    val activityState = MutableStateFlow<Map<String, StoreActivity>>(emptyMap())
     override fun search(query: String): Flow<List<Store>> =
-        all.map { l -> l.filter { query.isBlank() || it.name.contains(query, true) || it.ownerName?.contains(query, true) == true } }
+        all.map { l -> StoreSearch.filter(l.sortedBy { it.name.lowercase() }, query) }
     override fun observe(clientUuid: String): Flow<Store?> = all.map { l -> l.firstOrNull { it.clientUuid == clientUuid } }
+    override fun activity(): Flow<Map<String, StoreActivity>> = activityState
+    override suspend fun similar(name: String, phone: String?, lat: Double?, lng: Double?): List<SimilarStore> =
+        ph.marbingo.core.stores.StoreMatch.findMatches(ph.marbingo.core.stores.StoreKey(name, phone, lat, lng), all.value) {
+            ph.marbingo.core.stores.StoreKey(it.name, it.phone, it.lat, it.lng)
+        }.map { (st, m) ->
+            SimilarStore(st, m.name == ph.marbingo.core.stores.NameMatch.SAME, m.name == ph.marbingo.core.stores.NameMatch.SIMILAR, m.phone, m.distanceM)
+        }
     override suspend fun create(
         name: String, ownerName: String?, phone: String?, address: String?, notes: String?,
         lat: Double?, lng: Double?, locationAccuracy: Double?,
@@ -73,12 +109,18 @@ class FakeStores(initial: List<Store> = listOf(Sample.store)) : StoreRepository 
 
 class FakeOrders(private val stores: FakeStores = FakeStores()) : OrderRepository {
     val all = MutableStateFlow<List<Order>>(emptyList())
+    /** Other agents' orders (store history, mine = false). */
+    val others = MutableStateFlow<List<Order>>(emptyList())
     var cancelError: Exception? = null
     /** visitClientUuid passed to the last place() call. */
     var lastVisit: String? = null
     override fun recent(limit: Int): Flow<List<Order>> = all
     override fun forStore(storeClientUuid: String) = all.map { l -> l.filter { it.storeClientUuid == storeClientUuid } }
     override fun observe(clientUuid: String) = all.map { l -> l.firstOrNull { it.clientUuid == clientUuid } }
+    override fun storeHistory(storeClientUuid: String): Flow<List<Order>> = combine(all, others) { a, o ->
+        (a + o).filter { it.storeClientUuid == storeClientUuid }.sortedByDescending { it.orderedAt }
+    }
+    override suspend fun anyOrder(clientUuid: String): Order? = (all.value + others.value).firstOrNull { it.clientUuid == clientUuid }
     override suspend fun place(storeClientUuid: String, lines: List<CartLine>, notes: String?, visitClientUuid: String?): String {
         lastVisit = visitClientUuid
         val id = UUID.randomUUID().toString()

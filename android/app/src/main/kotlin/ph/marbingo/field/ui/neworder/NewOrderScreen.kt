@@ -28,7 +28,7 @@ import ph.marbingo.core.pricing.Upsell
 import ph.marbingo.field.data.*
 import ph.marbingo.field.ui.*
 import ph.marbingo.field.ui.stores.AddStoreDialog
-import ph.marbingo.field.ui.stores.StoreRow
+import ph.marbingo.field.ui.stores.StorePickerList
 import ph.marbingo.field.ui.theme.Mb
 import ph.marbingo.field.ui.theme.MbShapes
 import ph.marbingo.field.ui.theme.MbType
@@ -36,15 +36,18 @@ import ph.marbingo.field.ui.visit.VisitCamera
 import ph.marbingo.field.ui.visit.VisitPhotosPanel
 
 @Composable
-fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStackEntry, storeUuid: String?) {
+fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStackEntry, storeUuid: String?, repeatUuid: String? = null) {
     val s by vm.state.collectAsState()
     val storeQuery by vm.storeQuery.collectAsState()
     val itemQuery by vm.itemQuery.collectAsState()
-    val stores by vm.stores.collectAsState()
+    val sections by vm.picker.sections.collectAsState()
+    val downloaded by vm.picker.downloaded.collectAsState()
+    val locating by vm.picker.locating.collectAsState()
     val items by vm.items.collectAsState()
     val showAdd by vm.showAddStore.collectAsState()
     val saving by vm.creator.saving.collectAsState()
     val storeError by vm.creator.error.collectAsState()
+    val storeMatches by vm.creator.matches.collectAsState()
     var confirmLeave by remember { mutableStateOf(false) }
     var camera by rememberSaveable { mutableStateOf(false) }
     val visit by vm.visit.visit.collectAsState()
@@ -52,7 +55,7 @@ fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStac
     val snackbar = remember { SnackbarHostState() }
     val wide = isWide()
 
-    LaunchedEffect(storeUuid) { vm.start(storeUuid) }
+    LaunchedEffect(storeUuid) { vm.start(storeUuid, repeatUuid) }
     LaunchedEffect(vm) { vm.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(s.savedUuid) {
         s.savedUuid?.let { id ->
@@ -107,7 +110,14 @@ fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStac
         Column(Modifier.fillMaxSize()) {
             StepBar(s.step, s.store, s.isTruck, onStore = { vm.goTo(OrderStep.STORE) })
             when (s.step) {
-                OrderStep.STORE -> StoreStep(storeQuery, stores, vm::setStoreQuery, vm::selectStore, vm::openAddStore, onWalkIn = if (s.isTruck) vm::walkIn else null)
+                OrderStep.STORE -> StorePickerList(
+                    storeQuery, vm::setStoreQuery, sections, downloaded, locating,
+                    onPick = vm::selectStore, onAdd = vm::openAddStore,
+                    modifier = Modifier.fillMaxSize(),
+                    top = if (s.isTruck) {
+                        { PrimaryButton("Walk-in customer (no store)", vm::walkIn, Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 4.dp)) }
+                    } else null,
+                )
                 OrderStep.VISIT -> VisitPhotosPanel(visit, visitError ?: s.error, onTake = { camera = true }, onRemove = vm.visit::remove, modifier = Modifier.weight(1f))
                 OrderStep.ITEMS -> ItemsStep(
                     s, itemQuery, items, wide,
@@ -124,7 +134,10 @@ fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStac
     }
 
     if (showAdd) {
-        AddStoreDialog(saving, storeError, onDismiss = vm::closeAddStore, onSave = vm::addStore, initialName = storeQuery)
+        AddStoreDialog(
+            saving, storeError, onDismiss = vm::closeAddStore, onSave = vm::addStore, initialName = storeQuery.trim(),
+            matches = storeMatches, onUse = vm::useExistingStore, onBack = vm.creator::backToForm,
+        )
     }
     if (confirmLeave) {
         AlertDialog(
@@ -166,32 +179,6 @@ private fun StepBar(step: OrderStep, store: Store?, truck: Boolean, onStore: () 
     }
 }
 
-@Composable
-private fun StoreStep(
-    query: String, stores: List<Store>,
-    onQuery: (String) -> Unit, onPick: (Store) -> Unit, onAdd: () -> Unit, onWalkIn: (() -> Unit)? = null,
-) {
-    Column(Modifier.fillMaxSize()) {
-        if (onWalkIn != null) {
-            PrimaryButton("Walk-in customer (no store)", onWalkIn, Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 12.dp))
-        }
-        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MbField(
-                query, onQuery, "Search stores", modifier = Modifier.weight(1f),
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            )
-            SecondaryButton("Add store", onAdd, icon = { Icon(Icons.Filled.Add, contentDescription = null) })
-        }
-        LazyColumn(
-            Modifier.weight(1f),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (stores.isEmpty()) item { EmptyState("No stores found", "Add the store you are visiting.") }
-            items(stores, key = { it.clientUuid }) { s -> StoreRow(s, onClick = { onPick(s) }) }
-        }
-    }
-}
 
 @Composable
 private fun ItemsStep(

@@ -57,7 +57,7 @@ class AppGraph(context: Context) {
     internal val identity: InstallIdentity by lazy { AndroidInstallIdentity(appContext) }
     val auth: AuthRepository by lazy { AuthRepositoryImpl(api, tokenStore, db, syncEngine, scheduler, authHooks, identity) }
     val catalog: CatalogRepository by lazy { CatalogRepositoryImpl(db.items()) }
-    val stores: StoreRepository by lazy { StoreRepositoryImpl(db.customers(), scheduler) }
+    val stores: StoreRepository by lazy { StoreRepositoryImpl(db.customers(), db.storeOrders(), scheduler) }
     val orders: OrderRepository by lazy { OrderRepositoryImpl(db, api, tokenStore, scheduler) }
     val truck: TruckRepository by lazy { TruckRepositoryImpl(db, tokenStore, scheduler) }
     val visits: VisitRepository by lazy { VisitRepositoryImpl(db.visits(), scheduler) }

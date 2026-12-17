@@ -167,12 +167,16 @@ private fun AppNav(session: Session?) {
         }
         composable(
             Routes.NEW_ORDER,
-            arguments = listOf(navArgument("store") { type = NavType.StringType; nullable = true; defaultValue = null }),
+            arguments = listOf(
+                navArgument("store") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("repeat") { type = NavType.StringType; nullable = true; defaultValue = null },
+            ),
         ) { e ->
             val storeUuid = e.arguments?.getString("store")
+            val repeatUuid = e.arguments?.getString("repeat")
             // Scoped to this back stack entry: survives the trip to the scanner and back.
             val vm: NewOrderViewModel = viewModel(e, factory = vmFactory { NewOrderViewModel(deps) })
-            NewOrderScreen(vm, nav, e, storeUuid)
+            NewOrderScreen(vm, nav, e, storeUuid, repeatUuid)
         }
         composable(Routes.SCAN) { ScannerScreen(nav) }
         composable(Routes.VISIT, arguments = listOf(navArgument("store") { type = NavType.StringType })) { e ->

@@ -100,7 +100,7 @@ class VisitSyncTest {
         engine = SyncEngine(api, db, tokens) { clock }
         uploader = PhotoUploader(api, db)
         visits = VisitRepositoryImpl(db.visits(), trigger) { clock }
-        stores = StoreRepositoryImpl(db.customers(), trigger)
+        stores = StoreRepositoryImpl(db.customers(), db.storeOrders(), trigger)
         orders = OrderRepositoryImpl(db, api, tokens, trigger) { clock }
         runBlocking { db.items().upsertAll(listOf(ItemEntity(1, "Rice", "480", "pc", null, null, 5600, 10, null, "x"))) }
     }

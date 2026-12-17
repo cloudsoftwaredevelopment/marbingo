@@ -102,6 +102,48 @@ data class OrderLineEntity(
     val deliveredBreakdown: String? = null,
 )
 
+/**
+ * Another agent's order for a store (sync `storeOrders`): read-only history shown on the store page. Kept to the newest
+ * [StoreOrderDao.PER_STORE] per store from the last [StoreOrderDao.KEEP_DAYS] days, like the server sends them.
+ */
+@Entity(tableName = "store_orders", indices = [Index(value = ["customerClientUuid", "orderedAt"])])
+data class StoreOrderEntity(
+    @PrimaryKey val clientUuid: String,
+    val serverId: Int,
+    val customerClientUuid: String,
+    val storeName: String,
+    val status: String,
+    val orderedAt: Long,
+    val deliveredAt: Long?,
+    val total: Long,
+    val agentName: String?,
+    val updatedAt: Long,
+)
+
+@Entity(
+    tableName = "store_order_lines",
+    foreignKeys = [ForeignKey(StoreOrderEntity::class, ["clientUuid"], ["orderClientUuid"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("orderClientUuid")],
+)
+data class StoreOrderLineEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val orderClientUuid: String,
+    val itemId: Int,
+    val name: String,
+    val unit: String?,
+    val qty: Int,
+    val deliveredQty: Int?,
+    val lineTotal: Long,
+)
+
+data class StoreOrderWithLines(
+    @Embedded val order: StoreOrderEntity,
+    @Relation(parentColumn = "clientUuid", entityColumn = "orderClientUuid") val lines: List<StoreOrderLineEntity>,
+)
+
+/** Per store: when it last ordered (anyone) and when this agent last visited it. */
+data class StoreActivityRow(val customerClientUuid: String, val lastOrderAt: Long?, val lastVisitAt: Long?)
+
 @Entity(tableName = "sync_meta")
 data class SyncMetaEntity(
     @PrimaryKey val id: Int = 1,

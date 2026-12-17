@@ -65,7 +65,7 @@ class TrackingSyncTest {
             }
         }
         engine = SyncEngine(ApiClient.create(server.url("/").toString(), tokens), db, tokens)
-        stores = StoreRepositoryImpl(db.customers(), object : SyncTrigger {
+        stores = StoreRepositoryImpl(db.customers(), db.storeOrders(), object : SyncTrigger {
             override fun start() {}; override fun syncNow() {}; override fun cancelAll() {}
             override val running = kotlinx.coroutines.flow.flowOf(false)
         })

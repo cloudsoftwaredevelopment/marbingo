@@ -47,8 +47,13 @@ interface CatalogRepository {
 }
 
 interface StoreRepository {
+    /** Active stores A–Z; every word of [query] must match (StoreSearch). */
     fun search(query: String): Flow<List<Store>>
     fun observe(clientUuid: String): Flow<Store?>
+    /** Per store clientUuid: its last order (any agent's) and this agent's last visit. */
+    fun activity(): Flow<Map<String, StoreActivity>>
+    /** Active stores that may be the one being added: similar name or same phone anywhere, or pinned within 75 m. */
+    suspend fun similar(name: String, phone: String?, lat: Double?, lng: Double?): List<SimilarStore>
     /** Saves locally (queued for sync) and returns the new store's clientUuid. */
     suspend fun create(
         name: String, ownerName: String?, phone: String?, address: String?, notes: String?,
@@ -68,7 +73,11 @@ interface DeviceLocator {
 interface OrderRepository {
     fun recent(limit: Int = 100): Flow<List<Order>>
     fun forStore(storeClientUuid: String): Flow<List<Order>>
+    /** The store's history: this agent's orders and other agents' (mine = false, read-only), newest first. */
+    fun storeHistory(storeClientUuid: String): Flow<List<Order>>
     fun observe(clientUuid: String): Flow<Order?>
+    /** An order of this agent or another agent's store-history order (for "Repeat last order"). */
+    suspend fun anyOrder(clientUuid: String): Order?
     /** Prices each line with the cheapest pack mix (Pricing.priceQty), saves locally as QUEUED, schedules a sync, returns clientUuid. */
     suspend fun place(storeClientUuid: String, lines: List<CartLine>, notes: String?, visitClientUuid: String? = null): String
     /** Cancels a pending order (online if synced; a queued order is just removed). */

@@ -11,15 +11,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * The DB holds queued orders, so destructive migration is never allowed: every schema change
  * ships a real Migration (see [MIGRATION_1_2], [MIGRATION_2_3]). Version 2 adds store locations and the GPS outbox;
  * version 3 adds pack pricing; version 4 adds the truck tables; version 5 adds the device-log outbox;
- * version 6 adds visits with photo evidence.
+ * version 6 adds visits with photo evidence; version 7 adds other agents' orders as store history.
  */
 @Database(
     entities = [ItemEntity::class, CustomerEntity::class, OrderEntity::class, OrderLineEntity::class, SyncMetaEntity::class,
         LocationPointEntity::class, TrackingMetaEntity::class, ItemPackEntity::class,
         TruckMetaEntity::class, TruckStockEntity::class, TruckSaleEntity::class, TruckSaleLineEntity::class,
         DeviceEventEntity::class, VisitEntity::class, VisitPhotoEntity::class,
+        StoreOrderEntity::class, StoreOrderLineEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -32,14 +33,18 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun truck(): TruckDao
     abstract fun deviceEvents(): DeviceEventDao
     abstract fun visits(): VisitDao
+    abstract fun storeOrders(): StoreOrderDao
 
     companion object {
         fun build(context: Context): AppDatabase =
             Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "marbingo_field.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(*ALL_MIGRATIONS)
                 .build()
     }
 }
+
+/** Every migration, oldest first (the app and MigrationTest use the same list). */
+val ALL_MIGRATIONS: Array<Migration> get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
 
 /** v1 -> v2: store pin columns on customers, the GPS outbox and the tracking meta row. Pure additions: nothing is dropped. */
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -148,5 +153,30 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_visit_photos_visitClientUuid` ON `visit_photos` (`visitClientUuid`)")
         db.execSQL("CREATE INDEX IF NOT EXISTS `index_visit_photos_uploaded` ON `visit_photos` (`uploaded`)")
         db.execSQL("ALTER TABLE `orders` ADD COLUMN `visitClientUuid` TEXT")
+    }
+}
+
+/**
+ * v6 -> v7 (store history): other agents' orders (store_orders + store_order_lines). Pure additions; `since` is cleared
+ * once so the next pull is a full one and brings the last 180 days of history (as MIGRATION_2_3 did for packs).
+ */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `store_orders` (`clientUuid` TEXT NOT NULL, `serverId` INTEGER NOT NULL, " +
+                "`customerClientUuid` TEXT NOT NULL, `storeName` TEXT NOT NULL, `status` TEXT NOT NULL, `orderedAt` INTEGER NOT NULL, " +
+                "`deliveredAt` INTEGER, `total` INTEGER NOT NULL, `agentName` TEXT, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`clientUuid`))"
+        )
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_store_orders_customerClientUuid_orderedAt` ON `store_orders` (`customerClientUuid`, `orderedAt`)"
+        )
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS `store_order_lines` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `orderClientUuid` TEXT NOT NULL, " +
+                "`itemId` INTEGER NOT NULL, `name` TEXT NOT NULL, `unit` TEXT, `qty` INTEGER NOT NULL, `deliveredQty` INTEGER, " +
+                "`lineTotal` INTEGER NOT NULL, FOREIGN KEY(`orderClientUuid`) REFERENCES `store_orders`(`clientUuid`) " +
+                "ON UPDATE NO ACTION ON DELETE CASCADE )"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_store_order_lines_orderClientUuid` ON `store_order_lines` (`orderClientUuid`)")
+        db.execSQL("UPDATE `sync_meta` SET `since` = NULL")
     }
 }

@@ -7,9 +7,11 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import ph.marbingo.field.data.*
+import ph.marbingo.field.ui.Fmt
 import ph.marbingo.field.ui.UiDeps
 import ph.marbingo.field.ui.stores.StoreCreator
 import ph.marbingo.field.ui.stores.StoreDraft
+import ph.marbingo.field.ui.stores.StorePickerModel
 import ph.marbingo.field.ui.visit.VisitSession
 
 /** VISIT = store photos, required before items whenever a store is picked (company policy; docs/visits-api.md). */
@@ -53,13 +55,13 @@ class NewOrderViewModel(private val deps: UiDeps, private val mode: OrderMode = 
     private val _state = MutableStateFlow(NewOrderState(mode = mode, step = if (mode == OrderMode.TRUCK_SALE) OrderStep.ITEMS else OrderStep.STORE))
     val state: StateFlow<NewOrderState> = _state.asStateFlow()
 
-    private val _storeQuery = MutableStateFlow("")
-    val storeQuery: StateFlow<String> = _storeQuery.asStateFlow()
+    /** Step 1 list: search plus Nearby / Recent / All stores. */
+    val picker = StorePickerModel(deps, viewModelScope)
+    val storeQuery: StateFlow<String> = picker.query
     private val _itemQuery = MutableStateFlow("")
     val itemQuery: StateFlow<String> = _itemQuery.asStateFlow()
 
-    val stores: StateFlow<List<Store>> = _storeQuery.flatMapLatest { deps.stores.search(it.trim()) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val stores: StateFlow<List<Store>> = picker.stores
     val items: StateFlow<List<Item>> = _itemQuery.flatMapLatest {
         if (mode == OrderMode.TRUCK_SALE) deps.truck.searchAvailable(it.trim()) else deps.catalog.search(it.trim())
     }
@@ -93,19 +95,41 @@ class NewOrderViewModel(private val deps: UiDeps, private val mode: OrderMode = 
         }
     }
 
-    /** Called once when the flow opens; a store uuid skips straight to adding items. */
-    fun start(storeUuid: String?) {
+    /**
+     * Called once when the flow opens; a store uuid skips the store list. With [repeatUuid] ("Repeat last order") the
+     * cart starts with that order's items and quantities at today's prices; items no longer in the catalog are left out.
+     */
+    fun start(storeUuid: String?, repeatUuid: String? = null) {
         if (started) return
         started = true
-        if (storeUuid == null) return
+        if (storeUuid == null) { picker.locate(); return }
         viewModelScope.launch {
             val s = deps.stores.observe(storeUuid).first()
             if (s != null) selectStore(s)
+            if (repeatUuid != null && mode == OrderMode.ORDER) repeat(repeatUuid)
         }
     }
 
+    private suspend fun repeat(orderUuid: String) {
+        val order = try { deps.orders.anyOrder(orderUuid) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+        if (order == null) { _messages.tryEmit("That order is no longer on this tablet."); return }
+        var skipped = 0
+        val cart = order.lines.groupBy { it.itemId }.mapNotNull { (id, ls) ->
+            val item = try { deps.catalog.get(id) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            if (item == null) { skipped++; null } else CartLine(item, clampQty(ls.sumOf { it.qty }))
+        }
+        _state.update { it.copy(cart = cart) }
+        _messages.tryEmit(
+            when {
+                cart.isEmpty() -> "None of those items are sold any more."
+                skipped > 0 -> "Copied the order of ${Fmt.date(order.orderedAt)} at today's prices. ${skipped} item${if (skipped == 1) " is" else "s are"} no longer sold."
+                else -> "Copied the order of ${Fmt.date(order.orderedAt)} at today's prices. Change anything you need."
+            },
+        )
+    }
+
     // --- steps ---
-    fun setStoreQuery(q: String) { _storeQuery.value = q }
+    fun setStoreQuery(q: String) = picker.setQuery(q)
     fun setItemQuery(q: String) { _itemQuery.value = q }
     /** Picking a store starts (or resumes, within 2 h) its visit: straight to items if it already has photos, else to the Photos step. */
     fun selectStore(s: Store) {
@@ -132,12 +156,15 @@ class NewOrderViewModel(private val deps: UiDeps, private val mode: OrderMode = 
         _state.update { it.copy(store = null, step = OrderStep.ITEMS, photoCount = 0) }
     }
 
-    fun openAddStore() { creator.clearError(); _showAddStore.value = true }
-    fun closeAddStore() { _showAddStore.value = false }
-    fun addStore(d: StoreDraft) = creator.create(d) { id ->
+    fun openAddStore() { creator.reset(); _showAddStore.value = true }
+    fun closeAddStore() { _showAddStore.value = false; creator.reset() }
+    /** Save in the Add store dialog: first shows look-alike stores ("Is it one of these?"), then creates. */
+    fun addStore(d: StoreDraft) = creator.submit(d) { id ->
         _showAddStore.value = false
         viewModelScope.launch { deps.stores.observe(id).first()?.let { selectStore(it) } }
     }
+    /** "Use this store" on a look-alike: no new store, the existing one is picked. */
+    fun useExistingStore(s: Store) { closeAddStore(); selectStore(s) }
 
     // --- cart ---
     fun addItem(item: Item) { tryAdd(item) }
