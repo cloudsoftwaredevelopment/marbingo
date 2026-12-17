@@ -3,11 +3,12 @@ import { createPortal } from 'react-dom';
 import api, { apiError } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { can } from '../lib/roles';
-import { num, peso, deliveredTotal, deliveredLineTotal, orderTotal, partsWithMoney } from '../lib/format';
+import { num, peso, deliveredTotal, deliveredLineTotal, orderTotal, partsWithMoney, unitPlural } from '../lib/format';
 import { priceQty, discountAmount } from '../lib/pricing';
 import {
   addDays, askedLabel, approvalChip, dayLabel, discountChoices, grantedLabel, invoiceChip, manilaToday, termsChoices, termsLabel,
 } from '../lib/terms';
+import { cutLabel, hasStockCuts } from '../lib/stock';
 import '../styles/forms.css';
 import '../styles/orders.css';
 
@@ -508,6 +509,7 @@ export default function Orders() {
                         <td>
                           <span className="chips">
                             <span className={'badge ' + (BADGE[o.status] || 'badge-none')}>{LABEL[o.status] || o.status}</span>
+                            {hasStockCuts(o) && <span className="badge badge-low">Stock cut</span>}
                             {o.status === 'pending' && approvalChip(o) && <span className={'badge ' + approvalChip(o).tone}>{approvalChip(o).text}</span>}
                             {o.status === 'delivered' && invoiceChip(o.invoice) && <span className={'badge ' + invoiceChip(o.invoice).tone}>{invoiceChip(o.invoice).text}</span>}
                           </span>
@@ -528,6 +530,14 @@ export default function Orders() {
                                   </span>
                                 )}
                               </div>
+                              {hasStockCuts(o) && (
+                                <div className="money-box" style={{ display: 'block' }}>
+                                  <strong>Changed for stock when it arrived</strong>
+                                  <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                                    {o.stockCuts.map((c) => <li key={c.itemId}>{cutLabel(c, unitPlural)}</li>)}
+                                  </ul>
+                                </div>
+                              )}
                               {o.status === 'pending' && o.approval && o.approval !== 'none' && (
                                 <ApprovalPanel key={`${o.id}-${o.approval}-${o.updatedAt || ''}`} order={o} canDecide={approver} onDone={done} />
                               )}

@@ -9,6 +9,8 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import ph.marbingo.field.data.Order
+import ph.marbingo.field.data.OrderLine
 import ph.marbingo.field.data.OrderStatus
 import ph.marbingo.field.data.SyncStatus
 import ph.marbingo.field.ui.neworder.*
@@ -444,5 +446,171 @@ class NewOrderViewModelTest {
         val order = sale.copy(isSale = false)
         assertTrue(OrderFilter.TRUCK.matches(sale)); assertFalse(OrderFilter.TRUCK.matches(order))
         assertFalse(OrderFilter.DELIVERED.matches(sale))
+    }
+
+    // ---- 0.17: block out-of-stock items (orders only) ----
+
+    private val sugar = Sample.items[2]  // 0 in stock
+    private fun stockDeps(block: Boolean = true, items: List<ph.marbingo.field.data.Item> = Sample.items) = FakeDeps(catalog = FakeCatalog(items, block))
+
+    private fun TestScope.messagesOf(vm: NewOrderViewModel): MutableList<String> {
+        val msgs = mutableListOf<String>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.messages.collect { msgs += it } }
+        return msgs
+    }
+
+    @Test fun outOfStockItemIsRefusedWithAMessage() = runTest {
+        val vm = NewOrderViewModel(stockDeps())
+        val msgs = messagesOf(vm)
+        assertTrue(vm.state.value.blockStock)
+        vm.addItem(sugar)
+        assertTrue(vm.state.value.cart.isEmpty())
+        assertEquals(listOf("Sugar 1kg is out of stock"), msgs)
+    }
+
+    @Test fun outOfStockItemsSortAfterTheOthersWhenBlocked() = runTest {
+        val on = NewOrderViewModel(stockDeps(true))
+        assertEquals(listOf(1, 2, 4, 3), on.items.first { it.isNotEmpty() }.map { it.id })
+        val off = NewOrderViewModel(stockDeps(false))
+        assertEquals(listOf(1, 2, 3, 4), off.items.first { it.isNotEmpty() }.map { it.id })
+    }
+
+    @Test fun quantitiesAreCappedAtTheStockOnHand() = runTest {
+        val vm = NewOrderViewModel(stockDeps())  // oil: 12 in stock
+        val msgs = messagesOf(vm)
+        repeat(12) { vm.addItem(oil) }
+        assertEquals(12, vm.state.value.cart.single().qty)
+        assertTrue(msgs.isEmpty())
+        vm.addItem(oil)
+        assertEquals(12, vm.state.value.cart.single().qty)
+        assertEquals("Only 12 btl of Cooking oil 1L in stock", msgs.last())
+        vm.increment(oil.id)
+        assertEquals(12, vm.state.value.cart.single().qty)
+        vm.setQty(oil.id, 50)
+        assertEquals(12, vm.state.value.cart.single().qty)
+        assertEquals(3, msgs.size)
+        vm.setQty(oil.id, 5)
+        assertEquals(5, vm.state.value.cart.single().qty)
+        assertEquals(12, vm.state.value.capFor(oil.id))
+    }
+
+    @Test fun scanningRespectsTheStock() = runTest {
+        val vm = NewOrderViewModel(stockDeps())
+        val msgs = messagesOf(vm)
+        vm.onScanned("4800003") // sugar, 0 in stock
+        assertTrue(vm.state.value.cart.isEmpty())
+        assertEquals("Sugar 1kg is out of stock", msgs.last())
+        vm.onScanned("4800002")
+        assertEquals(1, vm.state.value.cart.single().qty)
+        assertEquals("Added Cooking oil 1L", msgs.last())
+    }
+
+    @Test fun packHintCannotGoPastTheStock() = runTest {
+        val vm = NewOrderViewModel(stockDeps(items = listOf(rice.copy(qtyOnHand = 49)) + Sample.items.drop(1)))
+        val msgs = messagesOf(vm)
+        vm.addItem(rice); vm.setQty(rice.id, 49)
+        assertNotNull(vm.state.value.cart.single().upsell) // add 1 kg and make a 50 kg sack
+        vm.applyUpsell(rice.id)
+        assertEquals(49, vm.state.value.cart.single().qty)
+        assertEquals("Not enough in stock for that", msgs.last())
+    }
+
+    @Test fun repeatLeavesOutOfStockItemsAndReducesTheRest() = runTest {
+        val deps = stockDeps()
+        deps.orders.others.value = listOf(
+            Order("x-1", 41, Sample.store.clientUuid, Sample.store.name, "Lito", 1000, OrderStatus.DELIVERED, SyncState.SYNCED, null, null, 0,
+                listOf(
+                    OrderLine(1, "Jasmine rice", "kg", 500, 6200, 0, 500),    // 400 in stock -> 400
+                    OrderLine(2, "Cooking oil 1L", "btl", 3, 10500, 0, 3),     // fine
+                    OrderLine(3, "Sugar 1kg", "pack", 2, 7500, 0, 2),          // out of stock -> left out
+                ), 2000, null, mine = false),
+        )
+        val vm = NewOrderViewModel(deps)
+        val msgs = messagesOf(vm)
+        vm.start(Sample.store.clientUuid, "x-1")
+        assertEquals(listOf(1 to 400, 2 to 3), vm.state.value.cart.map { it.item.id to it.qty })
+        val m = msgs.single()
+        assertTrue(m, m.contains("1 item left out: out of stock"))
+        assertTrue(m, m.contains("1 quantity reduced to the stock on hand"))
+    }
+
+    @Test fun repeatWithTheSwitchOffCopiesEverything() = runTest {
+        val deps = stockDeps(block = false)
+        deps.orders.others.value = listOf(
+            Order("x-1", 41, Sample.store.clientUuid, Sample.store.name, "Lito", 1000, OrderStatus.DELIVERED, SyncState.SYNCED, null, null, 0,
+                listOf(OrderLine(1, "Jasmine rice", "kg", 500, 6200, 0, 500), OrderLine(3, "Sugar 1kg", "pack", 2, 7500, 0, 2)), 2000, null, mine = false),
+        )
+        val vm = NewOrderViewModel(deps)
+        vm.start(Sample.store.clientUuid, "x-1")
+        assertEquals(listOf(1 to 500, 3 to 2), vm.state.value.cart.map { it.item.id to it.qty })
+    }
+
+    @Test fun saveIsBlockedWhileACartLineIsNoLongerInStock() = runTest {
+        val deps = stockDeps()
+        val vm = NewOrderViewModel(deps)
+        val msgs = messagesOf(vm)
+        vm.pickStoreWithPhoto()
+        vm.addItem(rice); vm.setQty(rice.id, 10); vm.addItem(oil); vm.setQty(oil.id, 8)
+        vm.review()
+        assertEquals(OrderStep.REVIEW, vm.state.value.step)
+        assertEquals(0, vm.state.value.stockIssues)
+
+        // A background sync lands: oil is now down to 3 and rice is gone.
+        deps.catalog.itemsState.value = Sample.items.map { when (it.id) { 2 -> it.copy(qtyOnHand = 3); 1 -> it.copy(qtyOnHand = 0); else -> it } }
+        val st = vm.state.value
+        assertEquals(2, st.stockIssues)
+        assertEquals("Out of stock — remove it", st.stockIssue(st.cart.first { it.item.id == 1 }))
+        assertEquals("Only 3 btl in stock", st.stockIssue(st.cart.first { it.item.id == 2 }))
+
+        vm.save()
+        assertNull(vm.state.value.savedUuid)
+        assertFalse(vm.state.value.saving)
+        assertEquals(OrderStep.ITEMS, vm.state.value.step)
+        assertTrue(deps.orders.all.value.isEmpty())
+        assertTrue(msgs.last(), msgs.last().contains("2 items in the cart are no longer in stock"))
+
+        vm.remove(rice.id); vm.setQty(oil.id, 3)
+        assertEquals(0, vm.state.value.stockIssues)
+        vm.review(); vm.save()
+        assertNotNull(vm.state.value.savedUuid)
+        assertEquals(1, deps.orders.all.value.size)
+    }
+
+    @Test fun nothingChangesWhileTheSwitchIsOff() = runTest {
+        val vm = NewOrderViewModel(stockDeps(block = false))
+        val msgs = messagesOf(vm)
+        assertFalse(vm.state.value.blockStock)
+        vm.addItem(sugar); vm.setQty(sugar.id, 500)
+        assertEquals(500, vm.state.value.cart.single().qty)
+        assertEquals(0, vm.state.value.stockIssues)
+        assertTrue(msgs.isEmpty())
+        assertEquals(MAX_QTY, vm.state.value.capFor(sugar.id))
+    }
+
+    @Test fun switchingItOnLaterBlocksAnOpenCart() = runTest {
+        val deps = stockDeps(block = false)
+        val vm = NewOrderViewModel(deps)
+        vm.addItem(sugar)
+        assertEquals(0, vm.state.value.stockIssues)
+        deps.catalog.blockOutOfStock.value = true // the next sync says the manager turned it on
+        assertEquals(1, vm.state.value.stockIssues)
+    }
+
+    @Test fun truckSalesIgnoreTheWarehouseSwitch() = runTest {
+        val deps = FakeDeps(
+            catalog = FakeCatalog(Sample.items, block = true),
+            truck = FakeTruck(
+                ph.marbingo.field.data.TruckInfo(1, "Truck 1", "ABC 123", null, "open", "2026-10", 3),
+                listOf(ph.marbingo.field.data.TruckStockLine(3, "Sugar 1kg", "pack", 3, 3)),
+            ),
+        )
+        val vm = NewOrderViewModel(deps, OrderMode.TRUCK_SALE)
+        assertFalse(vm.state.value.blockStock)
+        val msgs = messagesOf(vm)
+        // Sugar has 0 in the warehouse but 3 on the truck: sellable, capped by the truck.
+        repeat(4) { vm.addItem(sugar) }
+        assertEquals(3, vm.state.value.cart.single().qty)
+        assertEquals("Only 3 of Sugar 1kg on the truck", msgs.last())
+        assertEquals(0, vm.state.value.stockIssues)
     }
 }

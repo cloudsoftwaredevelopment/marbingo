@@ -365,7 +365,7 @@ class SyncEngine(
                 val m = db.trackingMeta().get()
                 if (m?.consentAt == null || m.consentSynced) db.trackingMeta().saveConsent(at, true)
             }
-            db.syncMeta().put(SyncMetaEntity(since = resp.serverTime, lastSyncedAt = t, lastError = null))
+            db.syncMeta().put(SyncMetaEntity(since = resp.serverTime, lastSyncedAt = t, lastError = null, blockOutOfStock = resp.blockOutOfStock))
         }
     }
 

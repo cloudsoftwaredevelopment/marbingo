@@ -78,6 +78,11 @@ object OrderTerms {
         if (!o.isSale && o.status == OrderStatus.PENDING && o.approval == Approval.PENDING) "Asked: ${asked(o)} (waiting for approval)" else null
 }
 
+/** An order line the office cut for stock when the order arrived; [accepted] 0 = removed (base units). */
+data class StockCut(val itemId: Int, val name: String, val unit: String?, val requested: Int, val accepted: Int) {
+    val removed: Boolean get() = accepted <= 0
+}
+
 /** A delivered order's invoice: what the store pays and, on terms, what is still owed. [status]: cash|due|partial|overdue|paid. */
 data class Invoice(
     val subtotal: Long,
@@ -142,6 +147,8 @@ data class Order(
     val approvalNote: String? = null,
     /** Set once delivered (from the server). */
     val invoice: Invoice? = null,
+    /** 0.17: lines the server trimmed to the stock on hand when the order arrived (empty = nothing was cut). */
+    val stockCuts: List<StockCut> = emptyList(),
 ) {
     val asked: Boolean get() = discountRequested != null || termsRequested != null
     /** "#12" once synced, otherwise a short local reference like "L-3F9A". Truck sales are prefixed "S". */

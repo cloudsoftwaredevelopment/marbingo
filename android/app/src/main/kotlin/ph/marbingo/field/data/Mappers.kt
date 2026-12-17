@@ -4,6 +4,7 @@ import ph.marbingo.core.model.CustomerDto
 import ph.marbingo.core.model.InvoiceDto
 import ph.marbingo.core.model.ItemDto
 import ph.marbingo.core.model.OrderDto
+import ph.marbingo.core.model.StockCutDto
 import ph.marbingo.core.model.StoreOrderDto
 import ph.marbingo.core.model.TruckDto
 import ph.marbingo.core.net.ApiClient
@@ -74,6 +75,7 @@ internal fun OrderWithLines.toModel() = Order(
     approval = enumOr(order.approval, Approval.NONE),
     approvalNote = order.approvalNote,
     invoice = InvoiceJson.decode(order.invoiceJson),
+    stockCuts = StockCutsJson.decode(order.stockCutsJson),
 )
 
 /** The server's invoice of a delivered order, kept as JSON in one column (orders.invoiceJson). */
@@ -83,6 +85,16 @@ internal object InvoiceJson {
     fun decode(s: String?): Invoice? = s?.let { runCatching { adapter.fromJson(it) }.getOrNull() }?.let {
         Invoice(it.subtotal, it.discountPct, it.discount, it.total, it.termsDays, it.dueOn, it.status, it.paid, it.balance, it.daysOverdue)
     }
+}
+
+/** The lines the server cut for stock, kept as JSON in one column (orders.stockCutsJson). */
+internal object StockCutsJson {
+    private val adapter by lazy {
+        ApiClient.moshi.adapter<List<StockCutDto>>(com.squareup.moshi.Types.newParameterizedType(List::class.java, StockCutDto::class.java))
+    }
+    fun encode(l: List<StockCutDto>?): String? = l?.takeIf { it.isNotEmpty() }?.let { adapter.toJson(it) }
+    fun decode(s: String?): List<StockCut> = s?.let { runCatching { adapter.fromJson(it) }.getOrNull() }
+        ?.map { StockCut(it.itemId, it.name, it.unit, it.requested, it.accepted) }.orEmpty()
 }
 
 /** Server copy of an order -> local rows (always SYNCED). */
@@ -115,6 +127,7 @@ internal fun OrderDto.toEntities(existing: OrderEntity?, now: Long): Pair<OrderE
         approval = approval?.uppercase() ?: existing?.approval ?: Approval.NONE.name,
         approvalNote = approvalNote,
         invoiceJson = InvoiceJson.encode(invoice),
+        stockCutsJson = StockCutsJson.encode(stockCuts),
     )
     val rows = lines.map { OrderLineEntity(orderClientUuid = clientUuid, itemId = it.itemId, name = it.name, unit = it.unit,
         qty = it.qty, unitPrice = it.unitPrice, lineTotal = it.lineTotal, deliveredQty = it.deliveredQty,

@@ -10,6 +10,7 @@ const {
   priceLine, mergeLines, deliveryQuantities, parseDate, orderInclude, shapeOrder,
 } = require('../lib/orders');
 const { parseRequest, initialTerms, decide, saleTerms } = require('../lib/orderTerms');
+const { blockOutOfStock, trimToStock, ALL_OUT_REASON } = require('../lib/stockBlock');
 const { customerBalance } = require('../lib/receivables');
 
 router.param('id', idParam('Order not found.'));
@@ -58,7 +59,16 @@ async function processOrder(o, user, customerIds) {
   const byId = new Map(items.map((i) => [i.id, i]));
   const bad = merged.lines.find((l) => !byId.has(l.itemId));
   if (bad) return fail_(`Unknown item ${bad.itemId}.`);
-  const lines = merged.lines.map((l) => priceLine(byId.get(l.itemId), l.qty));
+  let lines = merged.lines.map((l) => priceLine(byId.get(l.itemId), l.qty));
+  // 0.17: with the switch on, a new order is trimmed to the stock on hand (replays returned above are untouched).
+  let stockCuts = null;
+  let allOut = false;
+  if (!cancelReason && await blockOutOfStock(prisma)) {
+    const { kept, cuts } = trimToStock(merged.lines, byId);
+    if (cuts.length) stockCuts = cuts;
+    if (kept.length) lines = kept.map((l) => priceLine(byId.get(l.itemId), l.qty));
+    else allOut = true; // keep the lines as asked, but the order is cancelled
+  }
   const subtotal = lines.reduce((n, l) => n + l.lineTotal, 0);
 
   try {
@@ -70,6 +80,8 @@ async function processOrder(o, user, customerIds) {
         visitClientUuid: typeof o.visitClientUuid === 'string' && o.visitClientUuid.trim() ? o.visitClientUuid.trim().slice(0, 64) : null,
         // Cancelled on the device before it ever synced: record it so it can never be delivered.
         ...(cancelReason ? { status: 'cancelled', cancelledReason: cancelReason } : {}),
+        ...(allOut ? { status: 'cancelled', cancelledReason: ALL_OUT_REASON } : {}),
+        ...(stockCuts ? { stockCuts } : {}),
         ...initialTerms(subtotal, asked, user),
         lines: { create: lines },
       },

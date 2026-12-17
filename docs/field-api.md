@@ -147,3 +147,12 @@ An agent may ask for an order **discount** of 5, 10 or 20% and/or **payment term
 | customers read | ✅ | ✅ | | ✅ |
 | customers create/edit | ✅ | ✅ | | ✅ (edit own) |
 | web POST /api/sales | ✅ | | ✅ | ✗ (removed) |
+
+## Out-of-stock block (0.17)
+
+- **Switch:** setting `block_out_of_stock` (off by default). `GET /api/settings` and `PUT /api/settings` return `blockOutOfStock: boolean`. `PUT /api/settings/out-of-stock` (Manager) takes `{ "block": true|false }` (must be a boolean, else 400 with `fields.block`) and returns the settings.
+- **Sync pull** has a top-level `blockOutOfStock: boolean`. When true the tablet greys out items with `qtyOnHand <= 0` ("Out of stock") and caps quantities at `qtyOnHand`.
+- **Batch trimming** (`POST /api/orders/batch`, flag on, new order, no `cancelReason`): each line is capped at `max(qtyOnHand, 0)` (base units); lines left at 0 are dropped; subtotal/total/terms use the kept lines. Replays return the stored order unchanged. Truck sales are not affected.
+- **All out:** if no line survives, the order is still saved (`ok: true`) with `status: "cancelled"` and `cancelledReason: "Out of stock: none of the items were in stock when this order reached the office."`. Its lines stay as requested.
+- **`stockCuts`** on every order (web and sync): `null`, or `[{ "itemId": 1, "name": "Item", "unit": "pc", "requested": 10, "accepted": 4 }]` (`accepted` 0 = line removed).
+- **Bulk count:** `POST /api/items/stock-count` (Manager, Inventory) body `{ "counts": [{ "itemId": 1, "qty": 24 }] }` (1–1000 unique items, `qty` = counted on hand, integer ≥ 0). Items whose qty differs are set and get an `adjustment` stock move, all in one transaction. Returns `{ "changed": n, "items": [ ...changed items ] }`; 400 for bad input or unknown item, 409 if stock changed meanwhile.

@@ -120,7 +120,7 @@ export default [
     category: 'Field orders',
     roles: ['MANAGER', 'INVENTORY'],
     summary: 'Filter the Orders page by status, agent, store and dates, and open an order to see its lines.',
-    keywords: ['orders list', 'filter', 'search', 'status', 'agent', 'store', 'date', 'delivery slip', 'print'],
+    keywords: ['orders list', 'filter', 'search', 'status', 'agent', 'store', 'date', 'delivery slip', 'print', 'stock cut', 'out of stock'],
     blocks: [
       { type: 'p', text: 'The **Orders** page opens on **Pending**, the orders waiting for you.' },
       { type: 'h', text: 'Filters' },
@@ -133,6 +133,8 @@ export default [
       { type: 'p', text: 'The table shows the **Order** number, **Store**, **Agent**, **Ordered** date and time, number of **Items**, **Total** and **Status**.' },
       { type: 'h', text: 'Open an order' },
       { type: 'p', text: 'Click a row to expand it. You will see any notes, the lines with **Qty** and **Retail price**, and the **Line total**. Pack items show how the quantity was split into packs and loose pieces. For delivered orders there is also a **Delivered** column with the quantity actually delivered, plus who delivered it and when. Cancelled orders show the reason.' },
+      { type: 'h', text: 'Changed for stock' },
+      { type: 'p', text: 'If the **Block out-of-stock items** switch is on and an item ran out before the tablet order reached the office, the order is trimmed to what was in stock. The row shows a **Stock cut** badge, and the open order has a box **Changed for stock when it arrived** listing each item, for example "Rice: 10 → 4 kgs" or "Sugar: removed (out of stock)". If nothing was in stock, the order arrives as cancelled with the reason. Tell the store if they need the rest later.' },
       { type: 'h', text: 'Print a delivery slip' },
       { type: 'p', text: 'In an open order, click **Print delivery slip**. Your browser\'s print window opens with a slip showing the shop name, order number, agent, store details, the items and the total, and a "Received by" line for the store to sign.' },
       { type: 'faq', items: [

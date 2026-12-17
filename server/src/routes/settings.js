@@ -3,6 +3,7 @@ const prisma = require('../db');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { fail, wrap } = require('../lib/http');
 const { ALWAYS_SCHEDULE } = require('../lib/tracking');
+const { KEY: OOS, blockOutOfStock } = require('../lib/stockBlock');
 
 const NAME = 'shop_name';
 const MARK = 'shop_mark';
@@ -17,7 +18,7 @@ async function read() {
   const rows = await prisma.setting.findMany({ where: { key: { in: [NAME, MARK] } } });
   const get = (k) => rows.find((r) => r.key === k)?.value;
   const shopName = get(NAME) || 'Marbingo';
-  return { shopName, shopMark: get(MARK) || deriveMark(shopName) };
+  return { shopName, shopMark: get(MARK) || deriveMark(shopName), blockOutOfStock: await blockOutOfStock(prisma) };
 }
 
 const put = (key, value) => prisma.setting.upsert({ where: { key }, update: { value }, create: { key, value } });
@@ -34,6 +35,14 @@ router.put('/', authenticate, requireRole('MANAGER'), wrap(async (req, res) => {
   await put(NAME, name);
   if (mark) await put(MARK, mark);
   else await prisma.setting.deleteMany({ where: { key: MARK } });
+  res.json(await read());
+}));
+
+router.put('/out-of-stock', authenticate, requireRole('MANAGER'), wrap(async (req, res) => {
+  const block = (req.body || {}).block;
+  if (typeof block !== 'boolean') return fail(res, 400, 'Choose on or off.', { block: 'Choose on or off.' });
+  if (block) await put(OOS, '1');
+  else await prisma.setting.deleteMany({ where: { key: OOS } });
   res.json(await read());
 }));
 

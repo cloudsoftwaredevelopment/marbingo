@@ -179,6 +179,7 @@ fun OrderDetailScreen(vm: OrderDetailViewModel, nav: NavController) {
                         Text(Fmt.money(inv?.total ?: o.total), style = MbType.bigNumber)
                     }
                 }
+                StockCutsCard(o)
                 TermsCard(o)
                 if (!o.notes.isNullOrBlank()) {
                     MbCard(Modifier.fillMaxWidth()) {
@@ -279,5 +280,18 @@ private fun TermsCard(o: Order) {
                 else -> Mb.Warn
             })
         }
+    }
+}
+
+/** 0.17: lines the office cut to the stock on hand when the order arrived ("Changed for stock"). */
+@Composable
+private fun StockCutsCard(o: Order) {
+    if (o.stockCuts.isEmpty()) return
+    MbCard(Modifier.fillMaxWidth()) {
+        Text("Changed for stock", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(6.dp))
+        o.stockCuts.forEach { c -> Text(StockCutText.line(c), style = MaterialTheme.typography.bodyMedium, color = if (c.removed) Mb.Danger else Mb.Warn) }
+        Spacer(Modifier.height(4.dp))
+        Text("There wasn't enough in the warehouse when the order reached the office.", style = MaterialTheme.typography.bodySmall, color = Mb.Muted)
     }
 }

@@ -138,6 +138,17 @@ data class OrderDto(
     val approvedBy: PersonDto? = null,
     /** The delivered invoice (delivered orders only). */
     val invoice: InvoiceDto? = null,
+    /** 0.17: lines the server trimmed to the stock on hand when the order arrived (null = nothing was cut; older servers send none). */
+    val stockCuts: List<StockCutDto>? = null,
+)
+
+/** One order line cut for stock (quantities in base units): [accepted] 0 = the line was removed. */
+data class StockCutDto(
+    val itemId: Int,
+    val name: String,
+    val unit: String? = null,
+    val requested: Int,
+    val accepted: Int,
 )
 
 /** A delivered order's invoice: what the store pays and, on 30/60-day terms, when and how much is still owed. */
@@ -193,6 +204,8 @@ data class SyncPullResponse(
     val truck: TruckDto? = null,
     /** Other agents' orders for store history (servers before 0.14 send none). */
     val storeOrders: List<StoreOrderDto> = emptyList(),
+    /** 0.17: a manager switched on "block out-of-stock items" (absent from older servers = off). */
+    val blockOutOfStock: Boolean = false,
 )
 
 data class CustomerInput(

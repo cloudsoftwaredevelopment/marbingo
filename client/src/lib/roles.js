@@ -11,6 +11,7 @@ export const CAN = {
   storesMerge: ['MANAGER'],
   orderApprove: ['MANAGER'],
   receivables: ['MANAGER', 'INVENTORY'],
+  stockEdit: ['MANAGER', 'INVENTORY'],
   paymentVoid: ['MANAGER'],
   map: ['MANAGER'],
   visits: ['MANAGER', 'INVENTORY', 'CASHIER'],

@@ -381,6 +381,60 @@ class ScreenshotTest {
         shot("62-slip-approved-discount")
     }
 
+    /** 0.17: out-of-stock items greyed in New order, a cart line that lost its stock, and "Changed for stock" on orders. */
+    @Test fun outOfStockUi() {
+        assumeTrue(dir != null)
+        val deps = FakeDeps(catalog = ph.marbingo.field.ui.preview.FakeCatalog(ph.marbingo.field.ui.preview.Sample.items, block = true))
+        rule.setContent { FieldApp(depsOverride = deps) }
+
+        rule.onAllNodesWithText("New order").onFirst().performClick()
+        rule.onNodeWithText("Aling Nena Sari-Sari").performClick()
+        addPhoto(deps, android.graphics.Color.rgb(47, 111, 143))
+        rule.onNodeWithText("Continue to items").performClick()
+        rule.onNodeWithText("Out of stock").assertExists()
+        shot("65-items-out-of-stock-greyed")
+
+        rule.onAllNodesWithText("Cooking oil 1L").onFirst().performClick()
+        rule.onAllNodes(hasSetTextAction())[1].performTextReplacement("8")
+        rule.onAllNodesWithText("Sugar 1kg").onFirst().performClick() // refused: "Sugar 1kg is out of stock"
+        rule.onNodeWithText("Sugar 1kg is out of stock").assertExists()
+        shot("66-add-refused-snackbar")
+        // A sync lands: oil is down to 3.
+        deps.catalog.itemsState.value = deps.catalog.itemsState.value.map { if (it.id == 2) it.copy(qtyOnHand = 3) else it }
+        rule.waitForIdle()
+        rule.onNodeWithText("Only 3 btl in stock").assertExists()
+        shot("67-cart-line-lost-stock")
+        rule.onNodeWithText("Review order").performClick()
+        rule.onNodeWithText("Save order").performClick()
+        shot("68-save-blocked")
+    }
+
+    @Test fun stockCutOrdersUi() {
+        assumeTrue(dir != null)
+        val deps = FakeDeps()
+        val now = System.currentTimeMillis()
+        val cutOrder = Order("o-71", 71, "store-1", "Aling Nena Sari-Sari", "Ramon Dela Cruz", now - 3_600_000L, OrderStatus.PENDING, SyncState.SYNCED, null, null,
+            62000 + 21000, listOf(OrderLine(1, "Jasmine rice", "kg", 10, 6200, 62000, null), OrderLine(2, "Cooking oil 1L", "btl", 2, 10500, 21000, null)),
+            null, null, stockCuts = listOf(
+                ph.marbingo.field.data.StockCut(1, "Jasmine rice", "kg", 40, 10),
+                ph.marbingo.field.data.StockCut(3, "Sugar 1kg", "pack", 6, 0),
+            ))
+        val allOut = Order("o-72", 72, "store-1", "Mang Jose Store", "Ramon Dela Cruz", now - 7_200_000L, OrderStatus.CANCELLED, SyncState.SYNCED, null, null,
+            0, emptyList(), null, "Out of stock: none of the items were in stock when this order reached the office.",
+            stockCuts = listOf(ph.marbingo.field.data.StockCut(3, "Sugar 1kg", "pack", 6, 0), ph.marbingo.field.data.StockCut(2, "Cooking oil 1L", "btl", 12, 0)))
+        deps.orders.all.value = listOf(cutOrder, allOut)
+        rule.setContent { FieldApp(depsOverride = deps) }
+        rule.onAllNodesWithText("Orders").onFirst().performClick()
+        shot("69-orders-stock-cut-chips")
+        rule.onNodeWithText("#71").performClick()
+        rule.onNodeWithText("Changed for stock").performScrollTo()
+        shot("70-order-changed-for-stock")
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onNodeWithText("#72").performClick()
+        rule.onNodeWithText("Changed for stock").performScrollTo()
+        shot("71-order-all-out-cancelled")
+    }
+
     @Test fun truckHomeCard() {
         assumeTrue(dir != null)
         rule.setContent { FieldApp(depsOverride = truckDeps()) }
