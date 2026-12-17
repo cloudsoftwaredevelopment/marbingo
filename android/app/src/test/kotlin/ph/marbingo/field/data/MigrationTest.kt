@@ -18,7 +18,7 @@ import org.robolectric.RobolectricTestRunner
 import ph.marbingo.field.data.db.*
 
 /**
- * Room schema 1 -> ... -> 7 (and from 2, 3, 6) with queued work on the device. A v1 database is built by hand with the exact SQL Room
+ * Room schema 1 -> ... -> 8 (and from 2, 3, 6, 7) with queued work on the device. A v1 database is built by hand with the exact SQL Room
  * generated for version 1 (exportSchema is off, so MigrationTestHelper has no JSON to read), filled, then opened by Room with MIGRATION_1_2.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -103,7 +103,7 @@ class MigrationTest {
             columns("location_points"),
         )
         assertTrue(columns("tracking_meta").containsAll(listOf("scheduleDays", "consentAt", "consentSynced", "lastFixAt", "lastUploadAt")))
-        assertEquals(7, sql.version)
+        assertEquals(8, sql.version)
     }
 
     /** v6: visit tables exist, queued orders keep working and get a null visit link; visits/photos round-trip. */
@@ -149,11 +149,11 @@ class MigrationTest {
         v6.writableDatabase.execSQL("INSERT INTO visits (clientUuid, customerClientUuid, storeName, startedAt, syncState, attempts) VALUES ('v-old', 'c-synced', 'Aling Nena', 4000, 'SYNCED', 0)")
         v6.close()
 
-        val d = open() // runs MIGRATION_6_7 only; Room checks every table against the v7 entities
+        val d = open() // runs MIGRATION_6_7 and 7_8; Room checks every table against the current entities
         val meta = d.syncMeta().get()!!
         assertNull(meta.since); assertEquals(9000L, meta.lastSyncedAt)
         assertEquals("o-1", d.orders().pendingForPush().single().order.clientUuid)
-        assertEquals(7, d.openHelper.writableDatabase.version)
+        assertEquals(8, d.openHelper.writableDatabase.version)
 
         // Store history round-trip: replace, newest first, activity across own orders, others' orders and visits.
         val so = d.storeOrders()
@@ -169,6 +169,49 @@ class MigrationTest {
         assertEquals(6000L, act["c-synced"]!!.lastOrderAt) // the cancelled 7000 doesn't count
         assertEquals(4000L, act["c-synced"]!!.lastVisitAt)
         assertEquals(3000L, act["c-queued"]!!.lastOrderAt) // own queued order
+    }
+
+    /**
+     * v8 (0.15): a v7 (app 0.14) tablet with a queued and a delivered order gets the discount / terms columns; nothing is
+     * asked, subtotal = total, and the queued order still pushes. A request and an invoice round-trip.
+     */
+    @Test fun v7ToV8AddsDiscountTermsColumns() = runBlocking {
+        createV1()
+        val v7 = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(ctx).name(name).callback(object : SupportSQLiteOpenHelper.Callback(7) {
+                override fun onCreate(db: SupportSQLiteDatabase) = error("the v1 file exists")
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                    listOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7).forEach { it.migrate(db) }
+                }
+            }).build()
+        )
+        v7.writableDatabase.execSQL(
+            "INSERT INTO orders (clientUuid, serverId, customerClientUuid, storeName, status, syncState, syncError, attempts, orderedAt, total, " +
+                "notes, deliveredAt, cancelledReason, agentName, updatedAt, visitClientUuid) " +
+                "VALUES ('o-9', 90, 'c-synced', 'Aling Nena', 'DELIVERED', 'SYNCED', NULL, 0, 4000, 12345, NULL, 5000, NULL, 'Ramon', 5000, NULL)"
+        )
+        v7.close()
+
+        val d = open() // MIGRATION_7_8 only
+        assertEquals(8, d.openHelper.writableDatabase.version)
+        val sql = d.openHelper.writableDatabase
+        val cols = sql.query("PRAGMA table_info(orders)").use { c -> buildSet { while (c.moveToNext()) add(c.getString(c.getColumnIndexOrThrow("name"))) } }
+        assertTrue(cols.containsAll(listOf("subtotal", "discountRequested", "termsRequested", "discountPct", "discount", "termsDays", "approval", "approvalNote", "invoiceJson")))
+
+        val queued = d.orders().pendingForPush().single().order
+        assertEquals("o-1", queued.clientUuid); assertEquals(50000L, queued.subtotal); assertEquals("NONE", queued.approval)
+        assertNull(queued.discountRequested); assertEquals(0L, queued.discount)
+        val delivered = d.orders().get("o-9")!!
+        assertEquals(12345L, delivered.subtotal); assertNull(delivered.invoiceJson)
+        assertEquals(Approval.NONE, d.orders().observe("o-9").first()!!.toModel().approval)
+
+        // A new request and an invoice round-trip through the columns.
+        d.orders().upsert(delivered.copy(discountRequested = 10, termsRequested = 30, discountPct = 5, discount = 617, termsDays = 30,
+            approval = "APPROVED", approvalNote = "5% max", total = 11728,
+            invoiceJson = InvoiceJson.encode(ph.marbingo.core.model.InvoiceDto(12345, 5, 617, 11728, 30, "2027-01-16", "partial", 1000, 10728, 0))))
+        val m = d.orders().observe("o-9").first()!!.toModel()
+        assertEquals(Approval.APPROVED, m.approval); assertEquals(5, m.discountPct); assertEquals(10, m.discountRequested)
+        assertEquals("2027-01-16", m.invoice!!.dueOn); assertEquals(10728L, m.invoice!!.balance); assertTrue(m.invoice!!.onTerms)
     }
 
     /** Pruning keeps what the server still sends: the newest 10 per store, none older than the cutoff, no orphan lines. */
@@ -209,7 +252,7 @@ class MigrationTest {
         createV2()
         val d = open()
         val sql = d.openHelper.writableDatabase
-        assertEquals(7, sql.version)
+        assertEquals(8, sql.version)
 
         // Queued and synced orders with their lines are untouched; breakdown columns start null.
         val queued = d.orders().pendingForPush().single()
@@ -265,7 +308,7 @@ class MigrationTest {
         createV3()
         val d = open()
         val sql = d.openHelper.writableDatabase
-        assertEquals(7, sql.version)
+        assertEquals(8, sql.version)
 
         // Nothing existing is touched (a destructive migration would have wiped these).
         val order = d.orders().pendingForPush().single()

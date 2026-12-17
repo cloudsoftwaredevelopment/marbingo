@@ -66,10 +66,13 @@ fun SyncChip(o: Order) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun OrderChips(o: Order, showSynced: Boolean = false) {
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (o.isSale) Chip("Sold", Tone.Good) else Chip(statusLabel(o.status), statusTone(o.status))
+        TermsText.approvalChip(o)?.let { (t, tone) -> Chip(t, tone) }
+        TermsText.invoiceChip(o.invoice)?.let { (t, tone) -> Chip(t, tone) }
         if (o.oversold) Chip("Oversold", Tone.Danger)
         if (o.syncState != SyncState.SYNCED || showSynced) SyncChip(o)
     }

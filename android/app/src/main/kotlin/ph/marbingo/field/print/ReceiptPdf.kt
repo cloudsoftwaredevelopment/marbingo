@@ -12,6 +12,7 @@ import android.text.TextPaint
 import androidx.core.content.FileProvider
 import ph.marbingo.field.data.Order
 import ph.marbingo.field.data.Session
+import ph.marbingo.field.data.OrderTerms
 import ph.marbingo.field.ui.Fmt
 import java.io.File
 
@@ -93,7 +94,13 @@ object ReceiptPdf {
             }
         }
         divider()
+        if (order.discount > 0) {
+            twoCol("Subtotal", Fmt.money(order.subtotal), body, mono)
+            twoCol(order.discountPct?.let { "Discount $it%" } ?: "Discount", "-" + Fmt.money(order.discount), body, mono)
+        }
         twoCol("TOTAL", Fmt.money(order.total), paint(10f, bold = true), monoBold)
+        OrderTerms.slipPayment(order)?.let { block("Payment: $it", body, gap = 2f) }
+        OrderTerms.slipNote(order)?.let { block(it, body, gap = 2f) }
         if (!order.notes.isNullOrBlank()) {
             y += 2f
             block("Notes: ${order.notes}", body, gap = 4f)

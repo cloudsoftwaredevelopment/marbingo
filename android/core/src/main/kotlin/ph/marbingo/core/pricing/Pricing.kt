@@ -97,6 +97,12 @@ object Pricing {
         return null
     }
 
+    /**
+     * Order discount (0.15): [pct] % of [subtotal], rounded half up to the centavo, taken off the whole order after pack
+     * pricing. Same integer formula as server/client pricing.js; tested by docs/pricing-vectors.json → discounts.
+     */
+    fun discountAmount(subtotal: Long, pct: Int): Long = (subtotal.coerceAtLeast(0) * pct.coerceAtLeast(0) + 50) / 100
+
     /** "1 × Sack (50 kg) + 3 kg". */
     fun describe(parts: List<PricePartDto>, unit: String = "pc"): String =
         parts.joinToString(" + ") { if (it.name != null) "${it.count} × ${it.name} (${it.size} $unit)" else "${it.count} $unit" }

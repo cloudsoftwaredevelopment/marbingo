@@ -206,10 +206,22 @@ fun Slip(o: Order, session: Session?) {
                 }
             }
             DashedLine()
+            if (o.discount > 0) {
+                Row {
+                    Text("Subtotal", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Mb.Muted)
+                    Text(Fmt.money(o.subtotal), style = MbType.mono)
+                }
+                Row {
+                    Text(o.discountPct?.let { "Discount $it%" } ?: "Discount", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Mb.Muted)
+                    Text("-" + Fmt.money(o.discount), style = MbType.mono)
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("TOTAL", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 Text(Fmt.money(o.total), style = MbType.bigNumber)
             }
+            OrderTerms.slipPayment(o)?.let { SlipLine("Payment", it) }
+            OrderTerms.slipNote(o)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Mb.Warn) }
             if (!o.notes.isNullOrBlank()) {
                 DashedLine()
                 Text("Notes: ${o.notes}", style = MaterialTheme.typography.bodyMedium)

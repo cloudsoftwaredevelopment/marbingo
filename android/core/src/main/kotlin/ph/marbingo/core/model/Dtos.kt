@@ -123,6 +123,37 @@ data class OrderDto(
     val saleId: Int?,
     val lines: List<OrderLineDto>,
     val visitClientUuid: String? = null,
+    // 0.15 discounts / payment terms (docs/field-api.md): absent from older servers, so all defaulted.
+    /** Lines at pack prices; [total] = subtotal − [discount]. Null from an older server (then subtotal = total). */
+    val subtotal: Long? = null,
+    val discountRequested: Int? = null,
+    val termsRequested: Int? = null,
+    /** Granted by a manager (null until approved, or declined). */
+    val discountPct: Int? = null,
+    val discount: Long = 0,
+    val termsDays: Int? = null,
+    /** none | pending | approved | declined. Null from an older server. */
+    val approval: String? = null,
+    val approvalNote: String? = null,
+    val approvedBy: PersonDto? = null,
+    /** The delivered invoice (delivered orders only). */
+    val invoice: InvoiceDto? = null,
+)
+
+/** A delivered order's invoice: what the store pays and, on 30/60-day terms, when and how much is still owed. */
+data class InvoiceDto(
+    val subtotal: Long,
+    val discountPct: Int? = null,
+    val discount: Long = 0,
+    val total: Long,
+    val termsDays: Int? = null,
+    /** "YYYY-MM-DD" (Manila), terms only. */
+    val dueOn: String? = null,
+    /** cash | due | partial | overdue | paid */
+    val status: String = "cash",
+    val paid: Long = 0,
+    val balance: Long = 0,
+    val daysOverdue: Int = 0,
 )
 
 /** Another agent's order line, as store history (sync `storeOrders`, docs/field-api.md). */
@@ -216,6 +247,9 @@ data class OrderInput(
     val cancelReason: String? = null,
     /** The visit (store photos) this order was taken during; docs/visits-api.md. */
     val visitClientUuid: String? = null,
+    /** 0.15: discount (5|10|20) and payment terms (30|60) the agent asks a manager for; null = not asked. */
+    val discountRequested: Int? = null,
+    val termsRequested: Int? = null,
     val lines: List<OrderLineInput>,
 )
 

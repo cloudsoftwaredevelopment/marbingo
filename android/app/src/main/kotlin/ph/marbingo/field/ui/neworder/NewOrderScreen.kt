@@ -128,7 +128,7 @@ fun NewOrderScreen(vm: NewOrderViewModel, nav: NavController, entry: NavBackStac
                     onNotes = vm::setNotes,
                     onChangeStore = { vm.goTo(OrderStep.STORE) },
                 )
-                OrderStep.REVIEW -> ReviewStep(s, onEditItems = { vm.goTo(OrderStep.ITEMS) })
+                OrderStep.REVIEW -> ReviewStep(s, onEditItems = { vm.goTo(OrderStep.ITEMS) }, onDiscount = vm::setDiscount, onTerms = vm::setTerms)
             }
         }
     }
@@ -405,8 +405,42 @@ private fun OrderFooter(s: NewOrderState, action: String, enabled: Boolean, onCl
     }
 }
 
+/** Orders only: ask a manager for a discount and/or payment terms (0.15). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ReviewStep(s: NewOrderState, onEditItems: () -> Unit) {
+private fun TermsCard(s: NewOrderState, onDiscount: (Int?) -> Unit, onTerms: (Int?) -> Unit) {
+    @Composable
+    fun choice(label: String, selected: Boolean, onClick: () -> Unit) = FilterChip(
+        selected = selected, onClick = onClick, label = { Text(label) },
+        modifier = Modifier.heightIn(min = 48.dp),
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = Mb.Accent, selectedLabelColor = Mb.Surface, containerColor = Mb.Surface, labelColor = Mb.Ink,
+        ),
+    )
+    MbCard(Modifier.fillMaxWidth()) {
+        Text("Discount", style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            choice("None", s.discountRequested == null) { onDiscount(null) }
+            OrderTerms.DISCOUNTS.forEach { p -> choice("$p%", s.discountRequested == p) { onDiscount(p) } }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("Payment", style = MaterialTheme.typography.titleSmall)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            choice("On delivery", s.termsRequested == null) { onTerms(null) }
+            OrderTerms.TERMS.forEach { d -> choice("$d days", s.termsRequested == d) { onTerms(d) } }
+        }
+        if (s.asked) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Needs a manager's approval. Until then the store pays the full price on delivery.",
+                style = MaterialTheme.typography.bodyMedium, color = Mb.Warn,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReviewStep(s: NewOrderState, onEditItems: () -> Unit, onDiscount: (Int?) -> Unit = {}, onTerms: (Int?) -> Unit = {}) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             MbCard(Modifier.fillMaxWidth()) {
@@ -433,8 +467,19 @@ private fun ReviewStep(s: NewOrderState, onEditItems: () -> Unit) {
                     Text("Total", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     Text(Fmt.money(s.total), style = MbType.bigNumber)
                 }
+                if (!s.isTruck && s.discountRequested != null) {
+                    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Discount ${s.discountRequested}% if approved", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Mb.Muted)
+                        Text("−" + Fmt.money(s.discountIfApproved), style = MbType.mono, color = Mb.Muted)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Total if approved", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Mb.Muted)
+                        Text(Fmt.money(s.total - s.discountIfApproved), style = MbType.mono, color = Mb.Muted)
+                    }
+                }
             }
         }
+        if (!s.isTruck) item { TermsCard(s, onDiscount, onTerms) }
         if (s.notes.isNotBlank()) {
             item {
                 MbCard(Modifier.fillMaxWidth()) {

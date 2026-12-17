@@ -42,6 +42,27 @@ class ReceiptFormatterTest {
         assertTrue(ReceiptFormatter.format(data).all { it.text.length <= 32 })
     }
 
+    @Test fun discountAndTermsRows() {
+        val r = data.copy(subtotal = 115750, discount = 11575, discountPct = 10, total = 104175,
+            payment = "30 days · due Jan 16, 2027", termsNote = null)
+        val text = ReceiptFormatter.format(r).map { it.text }
+        val i = text.indexOf("Subtotal               ₱1,157.50")
+        assertTrue(text.toString(), i > 0)
+        assertEquals("Discount 10%            -₱115.75", text[i + 1])
+        assertEquals("TOTAL                  ₱1,041.75", text[i + 2])
+        assertEquals("Payment: 30 days · due Jan 16,", text[i + 3])
+        assertEquals("2027", text[i + 4])
+        text.forEach { assertTrue(it, it.length <= ReceiptFormatter.COLUMNS) }
+        // No discount: no subtotal row; a waiting request is noted.
+        val waiting = ReceiptFormatter.format(data.copy(subtotal = 115750, payment = "On delivery",
+            termsNote = "Asked: 10% off, 30 days (waiting for approval)")).map { it.text }
+        assertFalse(waiting.any { it.startsWith("Subtotal") })
+        assertTrue(waiting.contains("Payment: On delivery"))
+        assertTrue(waiting.contains("Asked: 10% off, 30 days (waiting"))
+        // Old callers (truck receipts) print exactly as before.
+        assertFalse(ReceiptFormatter.format(data).any { it.text.startsWith("Payment") })
+    }
+
     @Test fun breakdownLayout() {
         val sack = PricePartDto(5, "Sack", 50, 1, 290000, 290000)
         val loose = PricePartDto(null, null, 1, 3, 6200, 18600)

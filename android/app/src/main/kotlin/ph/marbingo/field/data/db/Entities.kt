@@ -80,6 +80,16 @@ data class OrderEntity(
     val updatedAt: Long,
     /** The visit (store photos) the order was taken during. */
     val visitClientUuid: String? = null,
+    // v8 (0.15): discount / payment terms. Approval is Approval.name; invoiceJson is the server's InvoiceDto once delivered.
+    val subtotal: Long = total,
+    val discountRequested: Int? = null,
+    val termsRequested: Int? = null,
+    val discountPct: Int? = null,
+    val discount: Long = 0,
+    val termsDays: Int? = null,
+    val approval: String = "NONE",
+    val approvalNote: String? = null,
+    val invoiceJson: String? = null,
 )
 
 @Entity(

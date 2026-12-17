@@ -48,6 +48,7 @@ class SyncEngineTest {
     private val cancelReasons = mutableMapOf<String, String>() // cancelReason sent per order clientUuid
     private val truckSalesByUuid = mutableMapOf<String, Int>()
     private val truckBatches = mutableListOf<String>()
+    private val batchBodies = mutableListOf<String>()
     private lateinit var truck: TruckRepositoryImpl
     @Volatile private var batchMode = "ok" // ok | offline | itemError
     @Volatile private var signOutResponse = MockResponse().setBody("""{"ok":true}""")
@@ -78,7 +79,7 @@ class SyncEngineTest {
                         batchCalls.incrementAndGet()
                         when (batchMode) {
                             "offline" -> MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AT_START)
-                            else -> MockResponse().setBody(batchResponse(request.body.readUtf8()))
+                            else -> request.body.readUtf8().let { b -> batchBodies += b; MockResponse().setBody(batchResponse(b)) }
                         }
                     }
                     path == "/api/truck-sales/batch" -> {
@@ -206,6 +207,45 @@ class SyncEngineTest {
         assertFalse(st.dirty); assertEquals(100, st.serverId)
         assertEquals("T1", db.syncMeta().get()!!.since)
         assertNotNull(db.syncMeta().get()!!.lastSyncedAt)
+    }
+
+    /**
+     * 0.15: a discount / terms request is saved at full price, pushed, kept when a (pre-0.15) server doesn't echo it,
+     * and the manager's decision, then the delivered invoice, come down with the pull.
+     */
+    @Test fun discountTermsRequestPushedAndDecisionPulled() = runBlocking {
+        val s = stores.create("Aling Nena", null, null, null, null)
+        val item = db.items().byId(1)!!.toModel()
+        val uuid = orders.place(s, listOf(CartLine(item, 2)), null, null, discountRequested = 10, termsRequested = 30)
+        val placed = orders.observe(uuid).first()!!
+        assertEquals(Approval.PENDING, placed.approval); assertEquals(11200L, placed.total); assertEquals(11200L, placed.subtotal)
+        assertEquals(10, placed.discountRequested); assertEquals(30, placed.termsRequested); assertNull(placed.discountPct)
+
+        assertTrue(engine.run() is SyncEngine.Outcome.Success)
+        val sent = org.json.JSONObject(batchBodies.last()).getJSONArray("orders").getJSONObject(0)
+        assertEquals(10, sent.getInt("discountRequested")); assertEquals(30, sent.getInt("termsRequested"))
+        // The fake server answers like 0.14 (no approval fields): the request is kept, not wiped.
+        val kept = orders.observe(uuid).first()!!
+        assertEquals(SyncState.SYNCED, kept.syncState); assertEquals(Approval.PENDING, kept.approval); assertEquals(10, kept.discountRequested)
+
+        // The manager lowered it to 5% and approved 30 days.
+        val decided = orderJson(uuid, ordersByUuid[uuid]!!, s, 10640).dropLast(1) +
+            ""","subtotal":11200,"discountRequested":10,"termsRequested":30,"discountPct":5,"discount":560,"termsDays":30,""" +
+            """"approval":"approved","approvalNote":"5% max","approvedBy":{"id":1,"firstName":"Maria","lastName":"Santos"},"invoice":null}"""
+        pullBody = pullJson("T3", emptyList(), listOf(decided))
+        assertTrue(engine.run() is SyncEngine.Outcome.Success)
+        val o = orders.observe(uuid).first()!!
+        assertEquals(Approval.APPROVED, o.approval); assertEquals(5, o.discountPct); assertEquals(560L, o.discount)
+        assertEquals(10640L, o.total); assertEquals(11200L, o.subtotal); assertEquals("5% max", o.approvalNote); assertEquals(30, o.termsDays)
+
+        // Delivered on terms, part paid.
+        val delivered = orderJson(uuid, ordersByUuid[uuid]!!, s, 10640, status = "delivered").dropLast(1) +
+            ""","subtotal":11200,"discountRequested":10,"termsRequested":30,"discountPct":5,"discount":560,"termsDays":30,"approval":"approved",""" +
+            """"invoice":{"subtotal":11200,"discountPct":5,"discount":560,"total":10640,"termsDays":30,"dueOn":"2027-01-16","status":"partial","paid":640,"balance":10000,"daysOverdue":0}}"""
+        pullBody = pullJson("T4", emptyList(), listOf(delivered))
+        assertTrue(engine.run() is SyncEngine.Outcome.Success)
+        val inv = orders.observe(uuid).first()!!.invoice!!
+        assertEquals("partial", inv.status); assertEquals(10000L, inv.balance); assertEquals("2027-01-16", inv.dueOn)
     }
 
     @Test fun idempotentReplayDoesNotDuplicate() = runBlocking {

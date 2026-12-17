@@ -109,6 +109,44 @@ class NewOrderViewModelTest {
         assertEquals(SyncState.QUEUED, o.syncState)
     }
 
+    /** 0.15: the agent asks a manager for a discount and payment terms; the store pays full price until approved. */
+    @Test fun discountAndTermsAreAskedOnSave() = runTest {
+        val deps = FakeDeps()
+        val vm = NewOrderViewModel(deps)
+        vm.pickStoreWithPhoto()
+        vm.addItem(rice)
+        vm.setDiscount(15) // not offered: ignored
+        assertNull(vm.state.value.discountRequested)
+        vm.setDiscount(10); vm.setTerms(60)
+        val s = vm.state.value
+        assertTrue(s.asked)
+        assertEquals(620L, s.discountIfApproved) // 10% of ₱62.00, half up
+        assertEquals(6200L, s.total)             // full price until approved
+        vm.setTerms(45)                          // not offered: ignored
+        assertEquals(60, vm.state.value.termsRequested)
+        vm.save()
+        assertEquals(10 to 60, deps.orders.lastAsked)
+        val o = deps.orders.observe(vm.state.value.savedUuid!!).first()!!
+        assertEquals(ph.marbingo.field.data.Approval.PENDING, o.approval)
+        assertEquals("Needs approval" to Tone.Warn, TermsText.approvalChip(o))
+        assertEquals("Asked: 10% off, 60 days (waiting for approval)", ph.marbingo.field.data.OrderTerms.slipNote(o))
+        assertEquals("On delivery", ph.marbingo.field.data.OrderTerms.slipPayment(o))
+    }
+
+    @Test fun noRequestMeansNothingAskedAndTruckSalesNeverAsk() = runTest {
+        val deps = FakeDeps()
+        val vm = NewOrderViewModel(deps)
+        vm.pickStoreWithPhoto(); vm.addItem(rice)
+        vm.setDiscount(10); vm.setDiscount(null)
+        vm.save()
+        assertEquals(null to null, deps.orders.lastAsked)
+        assertNull(TermsText.approvalChip(deps.orders.observe(vm.state.value.savedUuid!!).first()!!))
+
+        val truck = NewOrderViewModel(truckDeps(), OrderMode.TRUCK_SALE)
+        truck.setDiscount(10); truck.setTerms(30)
+        assertFalse(truck.state.value.asked)
+    }
+
     @Test fun totalsUsePacksAndUpsellAddsToTheCart() {
         val vm = NewOrderViewModel(FakeDeps())
         vm.addItem(rice); vm.addItem(oil)
