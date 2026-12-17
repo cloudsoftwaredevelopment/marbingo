@@ -1,5 +1,6 @@
 // Pure helpers for field orders (no DB), plus the shared order shape.
 const { priceItem, repriceLine } = require('./packs');
+const { orderInvoice, livePayments } = require('./receivables');
 
 // Order line columns for `qty` of an item (with packs loaded): retail unit price, priced total, breakdown, snapshot.
 const priceLine = (item, qty) => {
@@ -59,6 +60,12 @@ const orderInclude = {
   customer: { select: { id: true, clientUuid: true, name: true } },
   agent: { select: { id: true, firstName: true, lastName: true } },
   deliveredBy: { select: { id: true, firstName: true, lastName: true } },
+  approvedBy: { select: { id: true, firstName: true, lastName: true } },
+  sale: {
+    select: {
+      subtotal: true, discountPct: true, discount: true, total: true, termsDays: true, dueOn: true, payments: livePayments,
+    },
+  },
   lines: { include: { item: { select: { name: true, unit: true } } }, orderBy: { id: 'asc' } },
 };
 
@@ -76,8 +83,20 @@ const shapeOrder = (o) => ({
   cancelledReason: o.cancelledReason,
   notes: o.notes,
   visitClientUuid: o.visitClientUuid || null,
+  // 0.15: total = subtotal - granted discount. What was asked, what a manager granted, and the invoice once delivered.
+  subtotal: o.subtotal,
+  discountRequested: o.discountRequested ?? null,
+  termsRequested: o.termsRequested ?? null,
+  discountPct: o.discountPct ?? null,
+  discount: o.discount ?? 0,
+  termsDays: o.termsDays ?? null,
+  approval: o.approval || 'none',
+  approvalNote: o.approvalNote ?? null,
+  approvedBy: userRef(o.approvedBy),
+  approvedAt: o.approvedAt ?? null,
   total: o.total,
   saleId: o.saleId,
+  invoice: orderInvoice(o.sale),
   lines: o.lines.map((l) => ({
     itemId: l.itemId, name: l.item.name, unit: l.item.unit,
     qty: l.qty, unitPrice: l.unitPrice, lineTotal: l.lineTotal, deliveredQty: l.deliveredQty,

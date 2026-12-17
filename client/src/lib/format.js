@@ -61,5 +61,8 @@ export const packLabel = (p, unit) => `${p.name} ${p.size} ${unitPlural(unit)} Â
 // What an order is worth: the delivered amount once delivered (partial deliveries), else the ordered total.
 // Lines carry a pack-priced deliveredBreakdown; older lines fall back to qty Ã— unitPrice.
 export const deliveredLineTotal = (l) => (l.deliveredBreakdown ? sumParts(l.deliveredBreakdown) : (l.deliveredQty ?? l.qty) * l.unitPrice);
-export const deliveredTotal = (o) => o.lines.reduce((a, l) => a + deliveredLineTotal(l), 0);
+// List-price value of what was delivered (before any order discount).
+export const deliveredSubtotal = (o) => o.lines.reduce((a, l) => a + deliveredLineTotal(l), 0);
+// What the store pays for a delivered order: the invoice total (after discount) when the server sent it.
+export const deliveredTotal = (o) => (o.invoice ? o.invoice.total : deliveredSubtotal(o));
 export const orderTotal = (o) => (o.status === 'delivered' ? deliveredTotal(o) : o.total);

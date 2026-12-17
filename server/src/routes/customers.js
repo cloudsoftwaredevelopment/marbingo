@@ -3,6 +3,7 @@ const prisma = require('../db');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { fail, wrap, idParam } = require('../lib/http');
 const { orderInclude, shapeOrder, shapeCustomer, parseLocation } = require('../lib/orders');
+const { customerBalance } = require('../lib/receivables');
 const { duplicatePairs, findMatches } = require('../lib/storeMatch');
 const { mergeCustomers, MergeError } = require('../lib/customerMerge');
 
@@ -155,6 +156,8 @@ router.get('/:id', wrap(async (req, res) => {
       orderCount: t.count.get(customer.id) || 0,
       pendingCount: await prisma.order.count({ where: { ...where, status: 'pending' } }),
       totalDelivered: t.sum.get(customer.id) || 0,
+      // Invoices on payment terms still owed (0.15): balanceDue, overdueAmount, overdueCount, openCount.
+      ...(isOffice ? await customerBalance(customer.id) : {}),
     },
   });
 }));

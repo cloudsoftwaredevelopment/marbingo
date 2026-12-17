@@ -65,7 +65,8 @@ export default function SalesReport() {
 
   const kpis = bad || !data
     ? [['Gross sales', pesoWhole(0)], ['Transactions', num(0)], ['Units sold', num(0)], ['Average sale', pesoWhole(0)]]
-    : [['Gross sales', pesoWhole(t.gross)], ['Transactions', num(t.transactions)], ['Units sold', num(t.units)], ['Average sale', pesoWhole(t.average)]];
+    : [['Gross sales', pesoWhole(t.gross), t.discounts > 0 ? `After ${pesoWhole(t.discounts)} discounts given` : null],
+      ['Transactions', num(t.transactions)], ['Units sold', num(t.units)], ['Average sale', pesoWhole(t.average)]];
 
   return (
     <>
@@ -108,10 +109,11 @@ export default function SalesReport() {
       ) : (
         <div style={{ display: 'contents' }}>
           <section aria-label="Totals" aria-live="polite" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(200px, 100%), 1fr))', gap: 16, opacity: dim }}>
-            {kpis.map(([label, value]) => (
+            {kpis.map(([label, value, sub]) => (
               <div key={label} style={{ ...cardStyle, padding: 20, display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <span style={{ fontSize: 13, fontWeight: 600, color: '#5E5A52' }}>{label}</span>
                 <span style={{ fontFamily: D, fontWeight: 700, fontSize: 32, lineHeight: 1, letterSpacing: '-0.01em' }}>{value}</span>
+                {sub && <span style={{ fontSize: 13, color: '#5E5A52' }}>{sub}</span>}
               </div>
             ))}
           </section>

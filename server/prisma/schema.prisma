@@ -26,6 +26,22 @@ enum OrderStatus {
   cancelled
 }
 
+/// A discount or payment-terms request on a field order (0.15). Only a MANAGER decides it.
+enum OrderApproval {
+  none
+  pending
+  approved
+  declined
+}
+
+enum PaymentMethod {
+  cash
+  check
+  bank
+  ewallet
+  other
+}
+
 enum LocationSource {
   gps
   manual
@@ -63,6 +79,9 @@ model User {
   customers               Customer[]      @relation("CustomerCreatedBy")
   orders                  Order[]         @relation("OrderAgent")
   delivered               Order[]         @relation("OrderDeliveredBy")
+  ordersApproved          Order[]         @relation("OrderApprovedBy")
+  paymentsReceived        Payment[]       @relation("PaymentReceivedBy")
+  paymentsVoided          Payment[]       @relation("PaymentVoidedBy")
   locationPoints          LocationPoint[]
   deviceEvents            DeviceEvent[]
   stops                   AgentStop[]
@@ -124,20 +143,51 @@ model Item {
 }
 
 model Sale {
-  id         Int        @id @default(autoincrement())
-  soldAt     DateTime   @default(now()) @map("sold_at") @db.Timestamptz
-  cashierId  Int        @map("cashier_id")
-  cashier    User       @relation(fields: [cashierId], references: [id])
-  channel    Channel    @default(counter)
-  total      Int
-  lines      SaleLine[]
-  customerId Int?       @map("customer_id")
-  customer   Customer?  @relation(fields: [customerId], references: [id])
-  order      Order?
-  truckSale  TruckSale?
+  id          Int        @id @default(autoincrement())
+  soldAt      DateTime   @default(now()) @map("sold_at") @db.Timestamptz
+  cashierId   Int        @map("cashier_id")
+  cashier     User       @relation(fields: [cashierId], references: [id])
+  channel     Channel    @default(counter)
+  /// Sum of the line totals (list price). total = subtotal - discount.
+  subtotal    Int        @default(0)
+  discountPct Int?       @map("discount_pct")
+  discount    Int        @default(0)
+  total       Int
+  /// Field orders on credit: days to pay and the Manila due date. Null = paid on delivery.
+  termsDays   Int?       @map("terms_days")
+  dueOn       DateTime?  @map("due_on") @db.Date
+  lines       SaleLine[]
+  customerId  Int?       @map("customer_id")
+  customer    Customer?  @relation(fields: [customerId], references: [id])
+  order       Order?
+  truckSale   TruckSale?
+  payments    Payment[]
 
   @@index([soldAt])
+  @@index([dueOn])
   @@map("sales")
+}
+
+/// A payment received for an invoice on terms. Never deleted: a mistake is voided (MANAGER).
+model Payment {
+  id           Int           @id @default(autoincrement())
+  saleId       Int           @map("sale_id")
+  sale         Sale          @relation(fields: [saleId], references: [id])
+  amount       Int
+  paidOn       DateTime      @map("paid_on") @db.Date
+  method       PaymentMethod @default(cash)
+  reference    String?
+  note         String?
+  receivedById Int           @map("received_by_id")
+  receivedBy   User          @relation("PaymentReceivedBy", fields: [receivedById], references: [id])
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  voidedAt     DateTime?     @map("voided_at") @db.Timestamptz
+  voidedById   Int?          @map("voided_by_id")
+  voidedBy     User?         @relation("PaymentVoidedBy", fields: [voidedById], references: [id])
+  voidReason   String?       @map("void_reason")
+
+  @@index([saleId])
+  @@map("payments")
 }
 
 model SaleLine {
@@ -236,33 +286,48 @@ model StoreDistinct {
 
 /// Field order taken by an agent; becomes a Sale (and moves stock) only when delivered.
 model Order {
-  id              Int         @id @default(autoincrement())
-  clientUuid      String      @unique @map("client_uuid")
-  customerId      Int         @map("customer_id")
-  customer        Customer    @relation(fields: [customerId], references: [id])
-  agentId         Int         @map("agent_id")
-  agent           User        @relation("OrderAgent", fields: [agentId], references: [id])
-  status          OrderStatus @default(pending)
-  orderedAt       DateTime    @map("ordered_at") @db.Timestamptz
-  syncedAt        DateTime    @default(now()) @map("synced_at") @db.Timestamptz
-  updatedAt       DateTime    @updatedAt @map("updated_at") @db.Timestamptz
-  deliveredAt     DateTime?   @map("delivered_at") @db.Timestamptz
-  deliveredById   Int?        @map("delivered_by")
-  deliveredBy     User?       @relation("OrderDeliveredBy", fields: [deliveredById], references: [id])
-  cancelledReason String?     @map("cancelled_reason")
-  notes           String?
-  total           Int
-  saleId          Int?        @unique @map("sale_id")
-  sale            Sale?       @relation(fields: [saleId], references: [id])
+  id                Int           @id @default(autoincrement())
+  clientUuid        String        @unique @map("client_uuid")
+  customerId        Int           @map("customer_id")
+  customer          Customer      @relation(fields: [customerId], references: [id])
+  agentId           Int           @map("agent_id")
+  agent             User          @relation("OrderAgent", fields: [agentId], references: [id])
+  status            OrderStatus   @default(pending)
+  orderedAt         DateTime      @map("ordered_at") @db.Timestamptz
+  syncedAt          DateTime      @default(now()) @map("synced_at") @db.Timestamptz
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  deliveredAt       DateTime?     @map("delivered_at") @db.Timestamptz
+  deliveredById     Int?          @map("delivered_by")
+  deliveredBy       User?         @relation("OrderDeliveredBy", fields: [deliveredById], references: [id])
+  cancelledReason   String?       @map("cancelled_reason")
+  notes             String?
+  /// Sum of the line totals. total = subtotal - discount (the granted discount, 0 until approved).
+  subtotal          Int           @default(0)
+  /// What the agent asked for on the tablet (5/10/20 %, 30/60 days); null = nothing asked.
+  discountRequested Int?          @map("discount_requested")
+  termsRequested    Int?          @map("terms_requested")
+  /// What a manager granted (never more than asked); null = none / paid on delivery.
+  discountPct       Int?          @map("discount_pct")
+  discount          Int           @default(0)
+  termsDays         Int?          @map("terms_days")
+  approval          OrderApproval @default(none)
+  approvalNote      String?       @map("approval_note")
+  approvedById      Int?          @map("approved_by_id")
+  approvedBy        User?         @relation("OrderApprovedBy", fields: [approvedById], references: [id])
+  approvedAt        DateTime?     @map("approved_at") @db.Timestamptz
+  total             Int
+  saleId            Int?          @unique @map("sale_id")
+  sale              Sale?         @relation(fields: [saleId], references: [id])
   /// The visit (photos taken at the store) this order was taken during. Plain clientUuid, no FK:
   /// visits and orders sync in separate requests and either may arrive first. Null for older APKs.
-  visitClientUuid String?     @map("visit_client_uuid")
-  lines           OrderLine[]
+  visitClientUuid   String?       @map("visit_client_uuid")
+  lines             OrderLine[]
 
   @@index([status, orderedAt])
   @@index([agentId, updatedAt])
   @@index([customerId, orderedAt])
   @@index([visitClientUuid])
+  @@index([approval])
   @@map("orders")
 }
 

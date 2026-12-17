@@ -4,7 +4,7 @@ const prisma = require('../src/db');
 const { routeBetween } = require('../src/lib/osrm');
 const { manilaParts, haversine } = require('../src/lib/tracking');
 const { recomputeDay } = require('../src/routes/tracking');
-const { priceQty } = require('../src/lib/pricing');
+const { priceQty, discountAmount } = require('../src/lib/pricing');
 const truckOps = require('../src/lib/truckOps');
 
 const DAYS = 120;
@@ -212,7 +212,7 @@ async function seedTruck(users, items, customers, now) {
 
 async function main() {
   const now = new Date();
-  await prisma.$executeRawUnsafe('TRUNCATE truck_count_lines, truck_counts, truck_sales, truck_moves, truck_transfer_lines, truck_transfers, truck_periods, truck_stock, trucks, track_cache, agent_stops, location_points, order_lines, orders, customers, sale_lines, sales, stock_moves, item_packs, pack_types, items, categories, users, settings RESTART IDENTITY CASCADE');
+  await prisma.$executeRawUnsafe('TRUNCATE payments, truck_count_lines, truck_counts, truck_sales, truck_moves, truck_transfer_lines, truck_transfers, truck_periods, truck_stock, trucks, track_cache, agent_stops, location_points, order_lines, orders, customers, sale_lines, sales, stock_moves, item_packs, pack_types, items, categories, users, settings RESTART IDENTITY CASCADE');
 
   await prisma.setting.createMany({ data: [{ key: 'shop_name', value: 'Marbingo' }, { key: 'shop_mark', value: 'MB' }] });
 
@@ -333,7 +333,7 @@ async function main() {
         lines.push({ id: ++lineId, saleId: id, itemId: it.id, qty, unitPrice: it.price, lineTotal, breakdown: priced.parts });
         moves.push({ itemId: it.id, change: -qty, reason: 'sale', at: soldAt, byId: cashier.id });
       }
-      sales.push({ id, soldAt, cashierId: cashier.id, channel, total });
+      sales.push({ id, soldAt, cashierId: cashier.id, channel, subtotal: total, total });
     }
   }
 
@@ -353,8 +353,11 @@ async function main() {
   const statuses = [...Array(20).fill('delivered'), ...Array(7).fill('pending'), ...Array(3).fill('cancelled')]
     .sort(() => Math.random() - 0.5);
   const orderRows = [];
+  const payments = [];
+  let asking = 2; // pending orders whose discount / terms wait for a manager (0.15 demo)
+  const manilaDate = (d) => new Date(Math.floor((d.getTime() + 8 * 3600000) / 86400000) * 86400000);
   for (const status of statuses) {
-    const ageDays = status === 'delivered' ? rand(4, 21) : status === 'pending' ? rand(0, 6) : rand(1, 18);
+    const ageDays = status === 'delivered' ? rand(4, 45) : status === 'pending' ? rand(0, 6) : rand(1, 18);
     const orderedAt = new Date(now.getTime() - ageDays * 86400000);
     const customer = customers[randInt(0, customers.length - 1)];
     const chosen = new Map();
@@ -377,6 +380,11 @@ async function main() {
       notes: Math.random() < 0.25 ? 'Deliver in the morning' : null,
       olines
     };
+    row.subtotal = row.total;
+    if (status === 'pending' && asking > 0) {
+      asking--;
+      Object.assign(row, { discountRequested: asking ? 10 : 20, termsRequested: asking ? 30 : null, approval: 'pending' });
+    }
     if (status === 'cancelled') row.cancelledReason = Math.random() < 0.5 ? 'Store closed for the week' : 'Customer changed their mind';
     if (status === 'delivered') {
       const deliveredAt = new Date(orderedAt.getTime() + randInt(1, 3) * 86400000);
@@ -391,8 +399,28 @@ async function main() {
         lines.push({ id: ++lineId, saleId: id, itemId: l.it.id, qty: l.deliveredQty, unitPrice: l.unitPrice, lineTotal: priced.total, breakdown: priced.parts });
         moves.push({ itemId: l.it.id, change: -l.deliveredQty, reason: 'sale', at: deliveredAt, byId: users.INVENTORY.id });
       }
-      sales.push({ id, soldAt: deliveredAt, cashierId: users.AGENT.id, channel: 'field', customerId: customer.id, total });
+      // 0.15 demo: some invoices on 30/60-day terms (half of them paid), a few with a manager-approved discount.
+      const termsDays = Math.random() < 0.4 ? (Math.random() < 0.5 ? 30 : 60) : null;
+      const discountPct = Math.random() < 0.2 ? (Math.random() < 0.5 ? 5 : 10) : null;
+      const discount = discountPct ? discountAmount(total, discountPct) : 0;
+      const dueOn = termsDays ? new Date(manilaDate(deliveredAt).getTime() + termsDays * 86400000) : null;
+      sales.push({
+        id, soldAt: deliveredAt, cashierId: users.AGENT.id, channel: 'field', customerId: customer.id,
+        subtotal: total, discountPct, discount, total: total - discount, termsDays, dueOn,
+      });
       Object.assign(row, { deliveredAt, deliveredById: users.INVENTORY.id, saleId: id });
+      if (termsDays || discountPct) {
+        const ordered = discountPct ? discountAmount(row.subtotal, discountPct) : 0;
+        Object.assign(row, {
+          discountRequested: discountPct, termsRequested: termsDays, discountPct, termsDays, discount: ordered,
+          total: row.subtotal - ordered, approval: 'approved', approvedById: users.MANAGER.id,
+          approvedAt: new Date(orderedAt.getTime() + 2 * 3600000),
+        });
+      }
+      if (termsDays && Math.random() < 0.5) {
+        const paidAt = new Date(Math.min(now.getTime(), deliveredAt.getTime() + randInt(1, 14) * 86400000));
+        payments.push({ saleId: id, amount: total - discount, paidOn: manilaDate(paidAt), method: 'cash', receivedById: users.INVENTORY.id });
+      }
     }
     orderRows.push(row);
   }
@@ -430,6 +458,7 @@ async function main() {
   await prisma.$executeRawUnsafe(`SELECT setval(pg_get_serial_sequence('sales','id'), ${Math.max(saleId, 1)})`);
   await prisma.$executeRawUnsafe(`SELECT setval(pg_get_serial_sequence('sale_lines','id'), ${Math.max(lineId, 1)})`);
 
+  await batched('payment', payments);
   for (const { olines, ...row } of orderRows) {
     await prisma.order.create({
       data: {

@@ -406,6 +406,7 @@ async function recordTruckSale(truck, user, s, customerIds) {
       const sale = await tx.sale.create({
         data: {
           soldAt: clamped, cashierId: user.id, channel: 'truck', customerId,
+          subtotal: lines.reduce((n, l) => n + l.lineTotal, 0),
           total: lines.reduce((n, l) => n + l.lineTotal, 0),
           lines: { create: lines.map(({ pricing, ...l }) => l) },
         },

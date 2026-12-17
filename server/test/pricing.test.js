@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
-const { priceQty, suggestUpsell, describe } = require('../src/lib/pricing');
+const { priceQty, suggestUpsell, describe, discountAmount } = require('../src/lib/pricing');
 
 // Shared with client/src/lib/pricing.js and android Pricing.kt — all must match exactly.
 const vectors = require(path.join(__dirname, '..', '..', 'docs', 'pricing-vectors.json'));
@@ -10,6 +10,13 @@ for (const c of vectors.cases) {
   test(`vector: ${c.name}`, () => {
     assert.deepStrictEqual(priceQty(c.qty, c.retail, c.packs), c.expect);
     assert.deepStrictEqual(suggestUpsell(c.qty, c.retail, c.packs), c.upsell);
+  });
+}
+
+for (const c of vectors.discounts) {
+  test(`discount vector: ${c.pct}% of ${c.subtotal}`, () => {
+    assert.strictEqual(discountAmount(c.subtotal, c.pct), c.discount);
+    assert.strictEqual(c.subtotal - discountAmount(c.subtotal, c.pct), c.total);
   });
 }
 

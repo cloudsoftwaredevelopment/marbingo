@@ -86,4 +86,13 @@ function describe(parts, unit = 'pc') {
   return parts.map((x) => (x.name ? `${x.count} × ${x.name} (${x.size} ${unit})` : `${x.count} ${unit}`)).join(' + ');
 }
 
-module.exports = { priceQty, suggestUpsell, describe, DP_LIMIT };
+// Order discount (0.15): pct % of the subtotal, rounded half up to the centavo. Applied to the whole order after
+// pack pricing, never per line. Same integer formula in client/src/lib/pricing.js and android Pricing.kt
+// (docs/pricing-vectors.json "discounts").
+function discountAmount(subtotal, pct) {
+  const s = Math.max(0, Math.floor(Number(subtotal) || 0));
+  const p = Math.max(0, Math.floor(Number(pct) || 0));
+  return Math.floor((s * p + 50) / 100);
+}
+
+module.exports = { priceQty, suggestUpsell, describe, discountAmount, DP_LIMIT };
