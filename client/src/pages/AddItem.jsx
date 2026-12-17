@@ -257,7 +257,7 @@ export default function AddItem() {
               <div className="field">
                 <label htmlFor="qty">Quantity in stock{editing ? '' : ' *'}</label>
                 <input id="qty" ref={qtyRef} type="number" min="0" step="1" inputMode="numeric" className={'input mono' + (qtyErr ? ' invalid' : '')} value={f.qty} onChange={set('qty')} placeholder="0" aria-invalid={!!qtyErr} readOnly={editing} aria-describedby={editing ? 'qty-hint' : undefined} />
-                {editing && <span id="qty-hint" className="hint">Change stock with a restock or adjustment</span>}
+                {editing && <span id="qty-hint" className="hint">Change stock with the Stock button on the Items page</span>}
                 {qtyErr && <span className="err">{qtyErr}</span>}
               </div>
               <div className="field">

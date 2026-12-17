@@ -74,6 +74,7 @@ fun OrderChips(o: Order, showSynced: Boolean = false) {
         TermsText.approvalChip(o)?.let { (t, tone) -> Chip(t, tone) }
         TermsText.invoiceChip(o.invoice)?.let { (t, tone) -> Chip(t, tone) }
         if (o.oversold) Chip("Oversold", Tone.Danger)
+        if (o.stockCuts.isNotEmpty()) Chip("Stock cut", Tone.Warn)
         if (o.syncState != SyncState.SYNCED || showSynced) SyncChip(o)
     }
 }

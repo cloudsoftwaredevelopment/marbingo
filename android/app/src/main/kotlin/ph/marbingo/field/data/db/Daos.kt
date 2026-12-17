@@ -21,6 +21,9 @@ interface ItemDao {
     )
     fun searchOnTruck(q: String): Flow<List<ItemWithPacks>>
 
+    /** Stock on hand of every item (no search limit): the order screen's caps when the stock block is on. */
+    @Query("SELECT id, qtyOnHand FROM items") fun stock(): Flow<List<ItemStock>>
+
     @Transaction @Query("SELECT * FROM items WHERE sku = :sku LIMIT 1") suspend fun bySku(sku: String): ItemWithPacks?
     @Transaction @Query("SELECT * FROM items WHERE id = :id") suspend fun byId(id: Int): ItemWithPacks?
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsertAll(items: List<ItemEntity>)
@@ -302,3 +305,6 @@ interface VisitDao {
     @Query("SELECT COUNT(*) FROM visit_photos WHERE uploaded = 0 AND dropped = 0") fun waitingPhotos(): Flow<Int>
     @Query("SELECT COUNT(*) FROM visit_photos WHERE uploaded = 0 AND dropped = 0") suspend fun waitingPhotosNow(): Int
 }
+
+/** Row of [ItemDao.stock]. */
+data class ItemStock(val id: Int, val qtyOnHand: Int)

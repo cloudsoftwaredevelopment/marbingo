@@ -44,6 +44,10 @@ interface CatalogRepository {
     fun search(query: String): Flow<List<Item>>
     suspend fun findBySku(sku: String): Item?
     suspend fun get(id: Int): Item?
+    /** The manager's "block out-of-stock items" switch as of the last sync (off until a sync says otherwise). */
+    fun observeBlockOutOfStock(): Flow<Boolean>
+    /** itemId -> stock on hand for every item, as of the last sync (not limited like [search]). */
+    fun observeStock(): Flow<Map<Int, Int>>
 }
 
 interface StoreRepository {

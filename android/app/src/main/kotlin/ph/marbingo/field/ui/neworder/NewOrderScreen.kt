@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -233,7 +234,7 @@ private fun SearchPane(
         ) {
             if (results.isEmpty()) item { EmptyState("No items found") }
             items(results, key = { it.id }) { item ->
-                ItemRow(item, inCart = s.cart.firstOrNull { it.item.id == item.id }?.qty ?: 0, truck = s.isTruck, onClick = { onAdd(item) })
+                ItemRow(item, inCart = s.cart.firstOrNull { it.item.id == item.id }?.qty ?: 0, truck = s.isTruck, blockStock = s.blockStock && !s.isTruck, onClick = { onAdd(item) })
             }
         }
     }
@@ -241,16 +242,18 @@ private fun SearchPane(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ItemRow(item: Item, inCart: Int, truck: Boolean, onClick: () -> Unit) {
+private fun ItemRow(item: Item, inCart: Int, truck: Boolean, blockStock: Boolean = false, onClick: () -> Unit) {
+    // 0.17: with the manager's stock block on, an item with nothing in the warehouse is greyed and says "Out of stock".
+    val blocked = blockStock && item.qtyOnHand <= 0
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = MbShapes.Card,
-        color = Mb.Surface,
+        color = if (blocked) Mb.Ground else Mb.Surface,
         border = BorderStroke(1.dp, Mb.Line),
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.weight(1f).alpha(if (blocked) 0.45f else 1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(item.name, style = MaterialTheme.typography.titleMedium)
                 val sub = listOfNotNull(item.category, item.sku).joinToString(" · ")
                 if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = Mb.Muted)
@@ -261,9 +264,11 @@ private fun ItemRow(item: Item, inCart: Int, truck: Boolean, onClick: () -> Unit
                 }
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(Fmt.retail(item), style = MbType.mono.copy(fontSize = 16.sp))
+                Text(Fmt.retail(item), style = MbType.mono.copy(fontSize = 16.sp), modifier = Modifier.alpha(if (blocked) 0.45f else 1f))
                 val out = truck && item.qtyOnHand <= 0
                 when {
+                    blocked -> Text("Out of stock", style = MaterialTheme.typography.bodySmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold), color = Mb.Danger)
+                    blockStock -> Text("${item.qtyOnHand} in stock", style = MaterialTheme.typography.bodySmall, color = Mb.Muted)
                     out && item.qtyOnHand < 0 -> Text("Short ${-item.qtyOnHand} — tell the office", style = MaterialTheme.typography.bodySmall, color = Mb.Danger)
                     out -> Text("Out on truck", style = MaterialTheme.typography.bodySmall, color = Mb.Danger)
                     truck -> Text("${item.qtyOnHand} on truck", style = MaterialTheme.typography.bodySmall, color = Mb.Muted)
@@ -273,6 +278,7 @@ private fun ItemRow(item: Item, inCart: Int, truck: Boolean, onClick: () -> Unit
             Spacer(Modifier.width(10.dp))
             when {
                 inCart > 0 -> Chip("× $inCart", Tone.Good)
+                blocked -> Icon(Icons.Filled.AddCircleOutline, contentDescription = "${item.name} is out of stock", tint = Mb.Line)
                 truck && item.qtyOnHand <= 0 -> Icon(Icons.Filled.AddCircleOutline, contentDescription = "${item.name} is out", tint = Mb.Line)
                 else -> Icon(Icons.Filled.AddCircleOutline, contentDescription = "Add ${item.name}", tint = Mb.Accent)
             }
@@ -309,6 +315,7 @@ private fun CartPane(
                     Spacer(Modifier.weight(1f))
                     Text(Fmt.money(line.total), style = MbType.mono.copy(fontSize = 16.sp))
                 }
+                s.stockIssue(line)?.let { StockWarning(it) }
                 line.upsell?.let { up -> UpsellHint(line, up) { onUpsell(line.item.id) } }
             }
         }
@@ -318,6 +325,16 @@ private fun CartPane(
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
+    }
+}
+
+/** A cart line the stock no longer covers (after a sync): red, with the fix. Save is blocked until it is gone. */
+@Composable
+private fun StockWarning(text: String) {
+    Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Filled.Warning, contentDescription = null, tint = Mb.Danger, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(text, style = MaterialTheme.typography.titleSmall, color = Mb.Danger)
     }
 }
 
@@ -458,6 +475,7 @@ private fun ReviewStep(s: NewOrderState, onEditItems: () -> Unit, onDiscount: (I
                             Text(l.item.name, style = MaterialTheme.typography.titleSmall)
                             Text("${l.qty} ${l.item.unit}", style = MbType.monoSmall, color = Mb.Muted)
                             Text(Fmt.breakdown(l.priced.parts, l.item.unit), style = MbType.monoSmall, color = Mb.Muted)
+                            s.stockIssue(l)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Mb.Danger) }
                         }
                         Text(Fmt.money(l.total), style = MbType.mono)
                     }

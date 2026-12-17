@@ -326,6 +326,8 @@ model Order {
   /// The visit (photos taken at the store) this order was taken during. Plain clientUuid, no FK:
   /// visits and orders sync in separate requests and either may arrive first. Null for older APKs.
   visitClientUuid   String?       @map("visit_client_uuid")
+  /// Lines cut because they were out of stock on arrival: [{ itemId, name, unit, requested, accepted }]; null = none.
+  stockCuts         Json?         @map("stock_cuts")
   lines             OrderLine[]
 
   @@index([status, orderedAt])

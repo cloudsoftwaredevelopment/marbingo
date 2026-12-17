@@ -264,7 +264,7 @@ export default [
     category: 'Admin & account',
     roles: ['MANAGER'],
     summary: 'Change what the sidebar shows as your shop name and logo, and see how agent tracking works.',
-    keywords: ['shop name', 'logo', 'initials', 'branding', 'tracking', 'signed in', 'gps', 'location', 'ecosystem map'],
+    keywords: ['shop name', 'logo', 'initials', 'branding', 'tracking', 'signed in', 'gps', 'location', 'ecosystem map', 'out of stock', 'block', 'tablet app'],
     blocks: [
       { type: 'h', text: 'Shop name and logo letters' },
       { type: 'p', text: 'The shop name and the little logo square show on the sign-in page, the sidebar and the top bar on phones.' },
@@ -274,6 +274,9 @@ export default [
         'Under **Logo letters**, type up to 3 letters. If you leave it blank, the first letters of the shop name are used.',
         'Press **Save**. You will see "Saved."',
       ] },
+      { type: 'h', text: 'Block out-of-stock items in the tablet app' },
+      { type: 'p', text: 'Open **Admin**, then the **Tablet app** tab, and switch on **Block out-of-stock items in the tablet app**. When it is on, agents can\'t book items with no stock (they show greyed out as Out of stock) or more than is in stock. Orders that reach the office after an item ran out are trimmed to what\'s in stock.' },
+      { type: 'warn', text: 'It is off by default. Enter your stock first (see [[items-stock-changes|Add stock and count stock]]), then turn it on. If some items still have no stock, you are asked to confirm, because agents won\'t be able to book them.' },
       { type: 'h', text: 'Tracking' },
       { type: 'p', text: 'Field agents\' tablets share their location whenever the agent is signed in to the app, on any day and at any hour. There is no schedule to set. The **Tracking** tab in **Admin** only explains this. You see the locations on the **Ecosystem Map**. Tracking stops only when the agent signs out, which needs a sign-out code from a manager.' },
       { type: 'note', text: 'Location history is kept for 12 months and then removed automatically.' },

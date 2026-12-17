@@ -83,6 +83,7 @@ const shapeOrder = (o) => ({
   cancelledReason: o.cancelledReason,
   notes: o.notes,
   visitClientUuid: o.visitClientUuid || null,
+  stockCuts: o.stockCuts || null,
   // 0.15: total = subtotal - granted discount. What was asked, what a manager granted, and the invoice once delivered.
   subtotal: o.subtotal,
   discountRequested: o.discountRequested ?? null,

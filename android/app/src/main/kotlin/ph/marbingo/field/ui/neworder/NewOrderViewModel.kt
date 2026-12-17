@@ -27,7 +27,10 @@ fun clampQty(n: Int) = n.coerceIn(1, MAX_QTY)
 
 data class NewOrderState(
     val mode: OrderMode = OrderMode.ORDER,
-    /** TRUCK_SALE only: itemId -> units still sellable. Items not listed cannot be sold. */
+    /**
+     * itemId -> units still sellable; items not listed cannot be added. TRUCK_SALE: what is on the truck. ORDER with
+     * [blockStock]: the warehouse stock on hand as of the last sync (kept fresh while the screen is open).
+     */
     val limits: Map<Int, Int> = emptyMap(),
     val step: OrderStep = OrderStep.STORE,
     val store: Store? = null,
@@ -38,6 +41,8 @@ data class NewOrderState(
     val savedUuid: String? = null,
     /** Photos of the current store visit. */
     val photoCount: Int = 0,
+    /** Orders only (0.17): a manager switched on "block out-of-stock items", so quantities are capped at [limits]. */
+    val blockStock: Boolean = false,
     /** Orders only (0.15): discount (5|10|20) and payment terms (30|60) to ask a manager for; null = none. */
     val discountRequested: Int? = null,
     val termsRequested: Int? = null,
@@ -53,7 +58,25 @@ data class NewOrderState(
     val dirty: Boolean get() = cart.isNotEmpty()
     val isTruck: Boolean get() = mode == OrderMode.TRUCK_SALE
     /** The most that can be put in the cart for an item. */
-    fun capFor(itemId: Int): Int = if (isTruck) (limits[itemId] ?: 0).coerceIn(0, MAX_QTY) else MAX_QTY
+    fun capFor(itemId: Int): Int = if (isTruck || blockStock) (limits[itemId] ?: 0).coerceIn(0, MAX_QTY) else MAX_QTY
+    /** Why a cart line can't be saved as it is (stock changed under it after a sync), or null. Orders with the block on only. */
+    fun stockIssue(line: CartLine): String? {
+        if (isTruck || !blockStock) return null
+        val cap = capFor(line.item.id)
+        return when {
+            cap < 1 -> "Out of stock — remove it"
+            line.qty > cap -> "Only $cap ${line.item.unit} in stock"
+            else -> null
+        }
+    }
+    val stockIssues: Int get() = cart.count { stockIssue(it) != null }
+    /** Message for a refused add / quantity above [cap]. */
+    fun limitMessage(item: Item, cap: Int): String = when {
+        isTruck && cap < 1 -> "${item.name} is not on the truck"
+        isTruck -> "Only $cap of ${item.name} on the truck"
+        cap < 1 -> "${item.name} is out of stock"
+        else -> "Only $cap ${item.unit} of ${item.name} in stock"
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -70,7 +93,11 @@ class NewOrderViewModel(private val deps: UiDeps, private val mode: OrderMode = 
 
     val stores: StateFlow<List<Store>> = picker.stores
     val items: StateFlow<List<Item>> = _itemQuery.flatMapLatest {
-        if (mode == OrderMode.TRUCK_SALE) deps.truck.searchAvailable(it.trim()) else deps.catalog.search(it.trim())
+        if (mode == OrderMode.TRUCK_SALE) deps.truck.searchAvailable(it.trim())
+        // With the stock block on, out-of-stock items stay listed (greyed) but sort after the others (stable otherwise).
+        else combine(deps.catalog.search(it.trim()), deps.catalog.observeBlockOutOfStock()) { l, block ->
+            if (block) l.sortedBy { i -> i.qtyOnHand <= 0 } else l
+        }
     }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -99,6 +126,13 @@ class NewOrderViewModel(private val deps: UiDeps, private val mode: OrderMode = 
                     }
                 }
             }
+        } else {
+            // Orders: while the switch is on, cap quantities at the stock on hand and keep it fresh under the cart (a sync may land).
+            viewModelScope.launch {
+                combine(deps.catalog.observeBlockOutOfStock(), deps.catalog.observeStock()) { block, stock -> block to stock }.collect { (block, stock) ->
+                    _state.update { it.copy(blockStock = block, limits = if (block) stock.mapValues { (_, q) -> q.coerceIn(0, MAX_QTY) } else emptyMap()) }
+                }
+            }
         }
     }
 
@@ -121,16 +155,35 @@ class NewOrderViewModel(private val deps: UiDeps, private val mode: OrderMode = 
         val order = try { deps.orders.anyOrder(orderUuid) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
         if (order == null) { _messages.tryEmit("That order is no longer on this tablet."); return }
         var skipped = 0
+        var out = 0
+        var reduced = 0
+        val block = try { deps.catalog.observeBlockOutOfStock().first() } catch (e: CancellationException) { throw e } catch (e: Exception) { false }
         val cart = order.lines.groupBy { it.itemId }.mapNotNull { (id, ls) ->
             val item = try { deps.catalog.get(id) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
-            if (item == null) { skipped++; null } else CartLine(item, clampQty(ls.sumOf { it.qty }))
+            val qty = clampQty(ls.sumOf { it.qty })
+            when {
+                item == null -> { skipped++; null }
+                block && item.qtyOnHand <= 0 -> { out++; null }
+                block && qty > item.qtyOnHand -> { reduced++; CartLine(item, item.qtyOnHand.coerceAtMost(MAX_QTY)) }
+                else -> CartLine(item, qty)
+            }
         }
         _state.update { it.copy(cart = cart) }
+        // One summary for the stock block: "2 items left out: out of stock", "1 quantity reduced to the stock on hand".
+        val stockNote = listOfNotNull(
+            if (out > 0) "${Fmt.plural(out, "item")} left out: out of stock" else null,
+            if (reduced > 0) "${Fmt.plural(reduced, "quantity", "quantities")} reduced to the stock on hand" else null,
+        ).joinToString(". ")
         _messages.tryEmit(
             when {
+                cart.isEmpty() && out > 0 -> "None of those items can be ordered: $stockNote."
                 cart.isEmpty() -> "None of those items are sold any more."
-                skipped > 0 -> "Copied the order of ${Fmt.date(order.orderedAt)} at today's prices. ${skipped} item${if (skipped == 1) " is" else "s are"} no longer sold."
-                else -> "Copied the order of ${Fmt.date(order.orderedAt)} at today's prices. Change anything you need."
+                else -> listOfNotNull(
+                    "Copied the order of ${Fmt.date(order.orderedAt)} at today's prices.",
+                    if (skipped > 0) "${skipped} item${if (skipped == 1) " is" else "s are"} no longer sold." else null,
+                    stockNote.ifEmpty { null }?.plus("."),
+                    if (skipped == 0 && stockNote.isEmpty()) "Change anything you need." else null,
+                ).joinToString(" ")
             },
         )
     }
@@ -180,8 +233,7 @@ class NewOrderViewModel(private val deps: UiDeps, private val mode: OrderMode = 
         val s = _state.value
         val cap = s.capFor(item.id)
         val have = s.cart.firstOrNull { it.item.id == item.id }?.qty ?: 0
-        if (cap < 1) { _messages.tryEmit("${item.name} is not on the truck"); return false }
-        if (have + 1 > cap) { _messages.tryEmit("Only $cap of ${item.name} on the truck"); return false }
+        if (cap < 1 || have + 1 > cap) { _messages.tryEmit(s.limitMessage(item, cap)); return false }
         _state.update { st ->
             val existing = st.cart.indexOfFirst { it.item.id == item.id }
             val cart = if (existing >= 0) st.cart.mapIndexed { i, l -> if (i == existing) l.copy(qty = clampQty(l.qty + 1)) else l }
@@ -193,7 +245,9 @@ class NewOrderViewModel(private val deps: UiDeps, private val mode: OrderMode = 
 
     fun setQty(itemId: Int, qty: Int) {
         val cap = _state.value.capFor(itemId)
-        if (qty > cap && _state.value.isTruck) _messages.tryEmit("Only $cap on the truck")
+        if (qty > cap) _state.value.cart.firstOrNull { it.item.id == itemId }?.let { l ->
+            if (_state.value.isTruck || _state.value.blockStock) _messages.tryEmit(_state.value.limitMessage(l.item, cap))
+        }
         _state.update { s ->
             s.copy(cart = s.cart.map { if (it.item.id == itemId) it.copy(qty = clampQty(qty).coerceAtMost(cap.coerceAtLeast(1))) else it })
         }
@@ -203,7 +257,7 @@ class NewOrderViewModel(private val deps: UiDeps, private val mode: OrderMode = 
     fun applyUpsell(itemId: Int) {
         val line = _state.value.cart.firstOrNull { it.item.id == itemId } ?: return
         val up = line.upsell ?: return
-        if (line.qty + up.addQty > _state.value.capFor(itemId)) { _messages.tryEmit("Not enough on the truck for that"); return }
+        if (line.qty + up.addQty > _state.value.capFor(itemId)) { _messages.tryEmit(if (_state.value.isTruck) "Not enough on the truck for that" else "Not enough in stock for that"); return }
         setQty(itemId, line.qty + up.addQty)
     }
 
@@ -248,6 +302,12 @@ class NewOrderViewModel(private val deps: UiDeps, private val mode: OrderMode = 
         if (s.needsPhotos) { _state.update { it.copy(step = OrderStep.VISIT, error = "Take at least one photo of the store first.") }; return }
         if (mode == OrderMode.TRUCK_SALE) { saveSale(s); return }
         val store = s.store ?: return
+        // The block switched on, or stock changed after a sync, while the cart was open: fix the marked lines first.
+        if (s.stockIssues > 0) {
+            _state.update { it.copy(step = OrderStep.ITEMS, error = null) }
+            _messages.tryEmit("${Fmt.plural(s.stockIssues, "item")} in the cart ${if (s.stockIssues == 1) "is" else "are"} no longer in stock. Fix ${if (s.stockIssues == 1) "it" else "them"} first.")
+            return
+        }
         _state.update { it.copy(saving = true, error = null) }
         viewModelScope.launch {
             try {

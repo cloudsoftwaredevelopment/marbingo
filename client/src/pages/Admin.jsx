@@ -7,7 +7,7 @@ import '../styles/forms.css';
 import { appOf, appStatus } from '../lib/appVersion.js';
 
 const ROLES = ['MANAGER', 'INVENTORY', 'CASHIER', 'AGENT'];
-const TABS = [['users', 'Users'], ['categories', 'Categories'], ['units', 'Units'], ['packs', 'Pack types'], ['shop', 'Shop'], ['tracking', 'Tracking']];
+const TABS = [['users', 'Users'], ['categories', 'Categories'], ['units', 'Units'], ['packs', 'Pack types'], ['shop', 'Shop'], ['tablet', 'Tablet app'], ['tracking', 'Tracking']];
 
 function Users() {
   const { user: me } = useAuth();
@@ -401,6 +401,62 @@ function Shop() {
   );
 }
 
+function TabletApp() {
+  const { settings, refreshSettings } = useAuth();
+  const on = !!settings?.blockOutOfStock;
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState({ text: '', ok: true });
+  const [confirm, setConfirm] = useState(null); // { out, total } while asking
+
+  async function put(block) {
+    setBusy(true); setMsg({ text: '', ok: true });
+    try {
+      await api.put('/settings/out-of-stock', { block });
+      await refreshSettings();
+      setMsg({ text: block ? 'Out-of-stock items are now blocked in the tablet app.' : 'Out-of-stock items can be booked again.', ok: true });
+    } catch (er) {
+      setMsg({ text: apiError(er).message, ok: false });
+    } finally { setBusy(false); setConfirm(null); }
+  }
+
+  async function flip() {
+    if (on) { put(false); return; }
+    setBusy(true); setMsg({ text: '', ok: true });
+    try {
+      const { data } = await api.get('/items');
+      const list = Array.isArray(data) ? data : data.items || [];
+      const out = list.filter((i) => i.qtyOnHand <= 0).length;
+      if (out > 0) { setConfirm({ out, total: list.length }); setBusy(false); return; }
+    } catch (er) {
+      setMsg({ text: apiError(er).message, ok: false });
+      setBusy(false);
+      return;
+    }
+    put(true);
+  }
+
+  return (
+    <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 560 }}>
+      <h2 className="h2">Tablet app</h2>
+      <label htmlFor="block-oos" style={{ display: 'flex', gap: 10, alignItems: 'center', fontWeight: 600 }}>
+        <input id="block-oos" type="checkbox" role="switch" checked={on} disabled={busy} onChange={flip} aria-describedby="block-oos-h" style={{ width: 20, height: 20 }} />
+        Block out-of-stock items in the tablet app
+      </label>
+      <span id="block-oos-h" className="hint">When on, agents can't book items with no stock (they show greyed out as Out of stock) or more than is in stock. Orders that reach the office after an item ran out are trimmed to what's in stock.</span>
+      {confirm && (
+        <div role="alertdialog" aria-label="Turn on the block?" className="banner-err" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <span>{confirm.out} of {confirm.total} items have no stock. Agents won't be able to book them. Turn on anyway?</span>
+          <div className="actions">
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setConfirm(null)} disabled={busy}>Cancel</button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => put(true)} disabled={busy}>Turn on anyway</button>
+          </div>
+        </div>
+      )}
+      {msg.text && <span role="status" className={msg.ok ? 'status-ok' : 'status-err'}>{msg.text}</span>}
+    </div>
+  );
+}
+
 function Tracking() {
   return (
     <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 560 }}>
@@ -426,6 +482,7 @@ export default function Admin() {
       {tab === 'units' && <Units />}
       {tab === 'packs' && <PackTypes />}
       {tab === 'shop' && <Shop />}
+      {tab === 'tablet' && <TabletApp />}
       {tab === 'tracking' && <Tracking />}
     </div>
   );

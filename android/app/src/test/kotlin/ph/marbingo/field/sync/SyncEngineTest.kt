@@ -248,6 +248,38 @@ class SyncEngineTest {
         assertEquals("partial", inv.status); assertEquals(10000L, inv.balance); assertEquals("2027-01-16", inv.dueOn)
     }
 
+    /**
+     * 0.17: the manager's "block out-of-stock items" switch comes down with the pull (an older server sends none = off),
+     * and the lines the server cut for stock stay on the order, also when it is later pulled without cuts info.
+     */
+    @Test fun stockBlockFlagAndStockCutsArePulled() = runBlocking {
+        assertFalse(db.syncMeta().get()?.blockOutOfStock ?: false)
+        val s = stores.create("Aling Nena", null, null, null, null)
+        val item = db.items().byId(1)!!.toModel()
+        val uuid = orders.place(s, listOf(CartLine(item, 2)), null, null)
+        assertTrue(engine.run() is SyncEngine.Outcome.Success)
+        assertFalse(db.syncMeta().get()!!.blockOutOfStock) // the fake server sends no flag
+        assertTrue(orders.observe(uuid).first()!!.stockCuts.isEmpty())
+
+        val cut = orderJson(uuid, ordersByUuid[uuid]!!, s, 5600).dropLast(1) +
+            ""","stockCuts":[{"itemId":1,"name":"Rice","unit":"pc","requested":2,"accepted":1},{"itemId":2,"name":"Oil","unit":"btl","requested":3,"accepted":0}]}"""
+        pullBody = pullJson("T2", emptyList(), listOf(cut)).dropLast(1) + ""","blockOutOfStock":true}"""
+        assertTrue(engine.run() is SyncEngine.Outcome.Success)
+        assertTrue(db.syncMeta().get()!!.blockOutOfStock)
+        val o = orders.observe(uuid).first()!!
+        assertEquals(listOf("Rice" to 1, "Oil" to 0), o.stockCuts.map { it.name to it.accepted })
+        assertEquals(2, o.stockCuts.first().requested); assertTrue(o.stockCuts.last().removed)
+        assertEquals("Rice: 2 → 1 pc", ph.marbingo.field.ui.StockCutText.line(o.stockCuts.first()))
+        assertEquals("Oil: removed (out of stock)", ph.marbingo.field.ui.StockCutText.line(o.stockCuts.last()))
+        assertTrue(db.syncMeta().get()!!.lastSyncedAt != null && db.syncMeta().get()!!.since == "T2")
+
+        // Switched off again, and a null stockCuts clears the cuts.
+        pullBody = pullJson("T3", emptyList(), listOf(orderJson(uuid, ordersByUuid[uuid]!!, s, 5600)))
+        assertTrue(engine.run() is SyncEngine.Outcome.Success)
+        assertFalse(db.syncMeta().get()!!.blockOutOfStock)
+        assertTrue(orders.observe(uuid).first()!!.stockCuts.isEmpty())
+    }
+
     @Test fun idempotentReplayDoesNotDuplicate() = runBlocking {
         val (_, orderUuid) = newStoreAndOrder()
         engine.run()

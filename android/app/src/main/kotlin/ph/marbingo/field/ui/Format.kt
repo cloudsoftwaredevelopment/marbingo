@@ -137,3 +137,10 @@ fun orderTimeline(o: Order): List<TimelineStep> = buildList {
         OrderStatus.PENDING -> add(TimelineStep("Awaiting delivery", null, false, Tone.Neutral))
     }
 }
+
+/** Words for the "Changed for stock" card (0.17). */
+object StockCutText {
+    /** "Rice: 10 → 4 kg" or "Rice: removed (out of stock)". */
+    fun line(c: StockCut): String =
+        if (c.removed) "${c.name}: removed (out of stock)" else "${c.name}: ${c.requested} → ${c.accepted}${c.unit?.let { " $it" } ?: ""}"
+}

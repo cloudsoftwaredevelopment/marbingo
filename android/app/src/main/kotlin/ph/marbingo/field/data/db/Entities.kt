@@ -90,6 +90,8 @@ data class OrderEntity(
     val approval: String = "NONE",
     val approvalNote: String? = null,
     val invoiceJson: String? = null,
+    // v9 (0.17): lines the server cut to the stock on hand (JSON list of StockCutDto), null = none.
+    val stockCutsJson: String? = null,
 )
 
 @Entity(
@@ -161,6 +163,8 @@ data class SyncMetaEntity(
     val since: String? = null,
     val lastSyncedAt: Long? = null,
     val lastError: String? = null,
+    /** v9 (0.17): the manager's "block out-of-stock items" switch, as of the last pull. */
+    val blockOutOfStock: Boolean = false,
 )
 
 data class OrderWithLines(

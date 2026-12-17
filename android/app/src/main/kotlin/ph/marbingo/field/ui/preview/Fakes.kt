@@ -74,11 +74,17 @@ class FakeAuth(initial: Session? = Sample.session, var refuseUnlessForced: Boole
     }
 }
 
-class FakeCatalog(private val items: List<Item> = Sample.items) : CatalogRepository {
+class FakeCatalog(items: List<Item> = Sample.items, block: Boolean = false) : CatalogRepository {
+    /** Tests change stock by replacing items here (a background sync landing). */
+    val itemsState = MutableStateFlow(items)
+    /** The manager's "block out-of-stock items" switch. */
+    val blockOutOfStock = MutableStateFlow(block)
     override fun search(query: String): Flow<List<Item>> =
-        flowOf(items.filter { query.isBlank() || it.name.contains(query, true) || it.sku?.contains(query) == true })
-    override suspend fun findBySku(sku: String) = items.firstOrNull { it.sku == sku }
-    override suspend fun get(id: Int) = items.firstOrNull { it.id == id }
+        itemsState.map { l -> l.filter { query.isBlank() || it.name.contains(query, true) || it.sku?.contains(query) == true } }
+    override suspend fun findBySku(sku: String) = itemsState.value.firstOrNull { it.sku == sku }
+    override suspend fun get(id: Int) = itemsState.value.firstOrNull { it.id == id }
+    override fun observeBlockOutOfStock(): Flow<Boolean> = blockOutOfStock
+    override fun observeStock(): Flow<Map<Int, Int>> = itemsState.map { l -> l.associate { it.id to it.qtyOnHand } }
 }
 
 class FakeStores(initial: List<Store> = listOf(Sample.store)) : StoreRepository {

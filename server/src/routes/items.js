@@ -5,6 +5,7 @@ const { fail, wrap, toCentavos, idParam } = require('../lib/http');
 const { imageUpload, saveImage } = require('../lib/upload');
 const { packInclude, shapeItem, validatePacks } = require('../lib/packs');
 const { nextInternalEan } = require('../lib/barcode');
+const { validateStockCount } = require('../lib/stockBlock');
 
 router.param('id', idParam('Item not found.'));
 
@@ -177,6 +178,32 @@ router.put('/:id', ...editors, imageUpload.single('photo'), wrap(async (req, res
     return tx.item.findUnique({ where: { id }, include });
   });
   sendItem(res, 200, item, pk.warnings);
+}));
+
+// Bulk count: each qty is the counted on-hand quantity. Unchanged items are skipped (no move).
+router.post('/stock-count', ...editors, wrap(async (req, res) => {
+  const v = validateStockCount(req.body);
+  if (v.error) return fail(res, 400, v.error);
+  const out = await prisma.$transaction(async (tx) => {
+    const current = await tx.item.findMany({ where: { id: { in: v.counts.map((c) => c.itemId) } }, select: { id: true, qtyOnHand: true } });
+    const have = new Map(current.map((i) => [i.id, i.qtyOnHand]));
+    const missing = v.counts.find((c) => !have.has(c.itemId));
+    if (missing) return { status: 400, error: `Item ${missing.itemId} does not exist.` };
+    const changedIds = [];
+    for (const c of v.counts) {
+      const before = have.get(c.itemId);
+      if (before === c.qty) continue;
+      const r = await tx.item.updateMany({ where: { id: c.itemId, qtyOnHand: before }, data: { qtyOnHand: c.qty } });
+      if (r.count !== 1) throw Object.assign(new Error('Stock changed while saving the count. Reload and try again.'), { conflict: true }); // rolls back the whole count
+      await tx.stockMove.create({ data: { itemId: c.itemId, change: c.qty - before, reason: 'adjustment', byId: req.user.id } });
+      changedIds.push(c.itemId);
+    }
+    const items = await tx.item.findMany({ where: { id: { in: changedIds } }, include, orderBy: { id: 'asc' } });
+    return { items };
+  }, { timeout: 30000 }) // a full count is up to 1000 updates + moves in one transaction
+    .catch((e) => (e.conflict ? { status: 409, error: e.message } : Promise.reject(e)));
+  if (out.status) return fail(res, out.status, out.error);
+  res.json({ changed: out.items.length, items: out.items.map(shapeItem) });
 }));
 
 router.post('/:id/restock', ...editors, wrap(async (req, res) => {

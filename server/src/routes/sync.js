@@ -1,4 +1,5 @@
 const router = require('express').Router();
+const { blockOutOfStock } = require('../lib/stockBlock');
 const { Prisma } = require('@prisma/client');
 const prisma = require('../db');
 const { authenticate, requireRole } = require('../middleware/auth');
@@ -75,6 +76,7 @@ router.get('/pull', requireRole('MANAGER', 'AGENT'), wrap(async (req, res) => {
     serverTime,
     trackingSchedule: ALWAYS_SCHEDULE, // old apps (< 0.13) only: they track all day, every day
     trackingConsentAt: req.user.trackingConsentAt,
+    blockOutOfStock: await blockOutOfStock(prisma),
     truck,
     items: items.map(shapeItem).map((i) => ({
       id: i.id, name: i.name, sku: i.sku, unit: i.unit,
