@@ -26,6 +26,20 @@ enum OrderStatus {
   cancelled
 }
 
+/// Where a field order came from (0.18): taken at a store visit, or booked from a phone call/message.
+enum OrderSource {
+  visit
+  phone
+}
+
+/// How a store reached the agent for a phone order (0.18).
+enum ContactVia {
+  call
+  text
+  viber
+  messenger
+}
+
 /// A discount or payment-terms request on a field order (0.15). Only a MANAGER decides it.
 enum OrderApproval {
   none
@@ -85,6 +99,7 @@ model User {
   orders                  Order[]         @relation("OrderAgent")
   delivered               Order[]         @relation("OrderDeliveredBy")
   ordersApproved          Order[]         @relation("OrderApprovedBy")
+  ordersBooked            Order[]         @relation("OrderBookedBy")
   paymentsReceived        Payment[]       @relation("PaymentReceivedBy")
   paymentsVoided          Payment[]       @relation("PaymentVoidedBy")
   locationPoints          LocationPoint[]
@@ -328,6 +343,14 @@ model Order {
   visitClientUuid   String?       @map("visit_client_uuid")
   /// Lines cut because they were out of stock on arrival: [{ itemId, name, unit, requested, accepted }]; null = none.
   stockCuts         Json?         @map("stock_cuts")
+  /// 0.18: visit = taken at a store (default, all older orders); phone = the store called/texted/messaged the agent.
+  source            OrderSource   @default(visit)
+  /// Phone orders: who ordered, and how.
+  contactName       String?       @map("contact_name")
+  contactVia        ContactVia?   @map("contact_via")
+  /// Set when office staff booked the order on the website for `agent`.
+  bookedById        Int?          @map("booked_by_id")
+  bookedBy          User?         @relation("OrderBookedBy", fields: [bookedById], references: [id])
   lines             OrderLine[]
 
   @@index([status, orderedAt])
@@ -335,6 +358,7 @@ model Order {
   @@index([customerId, orderedAt])
   @@index([visitClientUuid])
   @@index([approval])
+  @@index([source, orderedAt])
   @@map("orders")
 }
 

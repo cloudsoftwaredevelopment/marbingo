@@ -149,7 +149,15 @@ data class Order(
     val invoice: Invoice? = null,
     /** 0.17: lines the server trimmed to the stock on hand when the order arrived (empty = nothing was cut). */
     val stockCuts: List<StockCut> = emptyList(),
+    /** 0.18: booked by call/text/Viber/Messenger (no visit photos). [contactName] = who ordered, [contactVia] = how. */
+    val isPhone: Boolean = false,
+    val contactName: String? = null,
+    val contactVia: PhoneVia? = null,
+    /** Office staff who booked this order on the website for the agent; null when the agent booked it. */
+    val bookedByName: String? = null,
 ) {
+    /** "Maria (Viber)" for a phone order, else null. */
+    val phoneLabel: String? get() = if (isPhone) PhoneContact.label(contactName, contactVia) else null
     val asked: Boolean get() = discountRequested != null || termsRequested != null
     /** "#12" once synced, otherwise a short local reference like "L-3F9A". Truck sales are prefixed "S". */
     val reference: String get() = (if (isSale) "S" else "") + (serverId?.let { "#$it" } ?: "L-" + clientUuid.take(4).uppercase())
@@ -224,3 +232,25 @@ data class VisitSummary(val clientUuid: String, val startedAt: Long, val photoCo
 data class CapturedPhoto(val file: java.io.File, val takenAt: Long, val fix: GeoFix?)
 
 data class Session(val userId: Int, val name: String, val role: String, val shopName: String, val shopMark: String)
+
+/** How a store ordered without a visit. [wire] is the value in docs/field-api.md. */
+enum class PhoneVia(val label: String, val wire: String) {
+    CALL("Call", "call"), TEXT("Text", "text"), VIBER("Viber", "viber"), MESSENGER("Messenger", "messenger");
+    companion object { fun fromWire(s: String?): PhoneVia? = entries.firstOrNull { it.wire.equals(s, ignoreCase = true) } }
+}
+
+/** Who ordered ([name], 1-80 chars) and how, for an order booked by phone. */
+data class PhoneContact(val name: String, val via: PhoneVia) {
+    companion object {
+        const val MAX_NAME = 80
+        fun label(name: String?, via: PhoneVia?): String? {
+            val n = name?.trim().orEmpty()
+            return when {
+                n.isEmpty() && via == null -> null
+                n.isEmpty() -> via!!.label
+                via == null -> n
+                else -> "$n (${via.label})"
+            }
+        }
+    }
+}

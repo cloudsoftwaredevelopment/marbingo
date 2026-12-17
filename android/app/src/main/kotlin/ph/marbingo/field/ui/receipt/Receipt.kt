@@ -176,6 +176,7 @@ fun Slip(o: Order, session: Session?) {
             SlipLine(if (o.isSale) "Receipt" else "Order", o.reference, mono = true)
             SlipLine(if (o.isSale) "Customer" else "Store", o.storeName)
             SlipLine(if (o.isSale) "Seller" else "Agent", o.agentName ?: session?.name.orEmpty())
+            o.phoneLabel?.let { SlipLine("By phone", it) }
             SlipLine("Date", Fmt.dateTime(o.orderedAt), mono = true)
             DashedLine()
             o.lines.forEach { l ->

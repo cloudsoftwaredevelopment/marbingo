@@ -280,6 +280,76 @@ class SyncEngineTest {
         assertTrue(orders.observe(uuid).first()!!.stockCuts.isEmpty())
     }
 
+    /** 0.18: a phone order is pushed as source "phone" with who/how and no visit; a visit order sends none of them. */
+    @Test fun phoneOrderPushCarriesSourceAndContact() = runBlocking {
+        val s = stores.create("Aling Nena", null, null, null, null)
+        val item = db.items().byId(1)!!.toModel()
+        val phoneUuid = orders.place(s, listOf(CartLine(item, 2)), null, "ignored-visit", phone = PhoneContact("Maria", PhoneVia.VIBER))
+        val visitUuid = orders.place(s, listOf(CartLine(item, 1)), null, null)
+        val local = orders.observe(phoneUuid).first()!!
+        assertTrue(local.isPhone); assertEquals("Maria", local.contactName); assertEquals(PhoneVia.VIBER, local.contactVia)
+        assertNull(db.orders().get(phoneUuid)!!.visitClientUuid)
+        assertFalse(orders.observe(visitUuid).first()!!.isPhone)
+
+        assertTrue(engine.run() is SyncEngine.Outcome.Success)
+        val sent = org.json.JSONObject(batchBodies.last()).getJSONArray("orders")
+        val byUuid = (0 until sent.length()).associate { sent.getJSONObject(it).getString("clientUuid") to sent.getJSONObject(it) }
+        val p = byUuid.getValue(phoneUuid)
+        assertEquals("phone", p.getString("source")); assertEquals("Maria", p.getString("contactName")); assertEquals("viber", p.getString("contactVia"))
+        assertFalse(p.has("visitClientUuid"))
+        val v = byUuid.getValue(visitUuid)
+        assertFalse(v.has("source")); assertFalse(v.has("contactName")); assertFalse(v.has("contactVia"))
+    }
+
+    @Test fun phoneOrderPlaceNeedsAName() = runBlocking {
+        val s = stores.create("Aling Nena", null, null, null, null)
+        val item = db.items().byId(1)!!.toModel()
+        val e = runCatching { orders.place(s, listOf(CartLine(item, 1)), null, null, phone = PhoneContact("  ", PhoneVia.CALL)) }.exceptionOrNull()
+        assertTrue(e is UserFacingException)
+    }
+
+    /** 0.18: an order the office booked for this agent arrives in the pull with bookedBy and shows "Booked by office". */
+    @Test fun officeBookedPhoneOrderIsPulledWithBookedBy() = runBlocking {
+        val booked = orderJson("o-office", 31, "c-1", 11200).dropLast(1) +
+            ""","source":"phone","contactName":"Maria","contactVia":"messenger","bookedBy":{"id":2,"firstName":"Ana","lastName":"Reyes"}}"""
+        pullBody = pullJson("T5", emptyList(), listOf(booked))
+        assertTrue(engine.run() is SyncEngine.Outcome.Success)
+        val o = orders.observe("o-office").first()!!
+        assertTrue(o.isPhone); assertEquals("Maria", o.contactName); assertEquals(PhoneVia.MESSENGER, o.contactVia)
+        assertEquals("Ana Reyes", o.bookedByName)
+        assertEquals("Maria (Messenger)", o.phoneLabel)
+    }
+
+    /** An older server sends no source at all: the tablet keeps its own phone data. A real "visit" from a new server wins. */
+    @Test fun pullThatOmitsPhoneFieldsKeepsALocalPhoneOrder() = runBlocking {
+        val s = stores.create("Aling Nena", null, null, null, null)
+        val item = db.items().byId(1)!!.toModel()
+        val uuid = orders.place(s, listOf(CartLine(item, 2)), null, null, phone = PhoneContact("Maria", PhoneVia.CALL))
+        assertTrue(engine.run() is SyncEngine.Outcome.Success) // pushed; the fake server echoes nothing
+        val id = ordersByUuid[uuid]!!
+        val kept0 = orders.observe(uuid).first()!!
+        assertTrue(kept0.isPhone); assertEquals("Maria", kept0.contactName)
+
+        pullBody = pullJson("T6", emptyList(), listOf(orderJson(uuid, id, s, 11200)))   // no source/contact fields
+        assertTrue(engine.run() is SyncEngine.Outcome.Success)
+        val kept = orders.observe(uuid).first()!!
+        assertTrue(kept.isPhone); assertEquals("Maria", kept.contactName); assertEquals(PhoneVia.CALL, kept.contactVia)
+
+        // A new server echoes what it stored: phone with the same contact stays, and bookedBy stays empty.
+        val echoed = orderJson(uuid, id, s, 11200).dropLast(1) + ""","source":"phone","contactName":"Maria","contactVia":"call","bookedBy":null}"""
+        pullBody = pullJson("T7", emptyList(), listOf(echoed))
+        assertTrue(engine.run() is SyncEngine.Outcome.Success)
+        val echo = orders.observe(uuid).first()!!
+        assertTrue(echo.isPhone); assertNull(echo.bookedByName)
+
+        // A new server that says "visit" is believed.
+        val visit = orderJson(uuid, id, s, 11200).dropLast(1) + ""","source":"visit","contactName":null,"contactVia":null,"bookedBy":null}"""
+        pullBody = pullJson("T8", emptyList(), listOf(visit))
+        assertTrue(engine.run() is SyncEngine.Outcome.Success)
+        assertFalse(orders.observe(uuid).first()!!.isPhone)
+    }
+
+
     @Test fun idempotentReplayDoesNotDuplicate() = runBlocking {
         val (_, orderUuid) = newStoreAndOrder()
         engine.run()

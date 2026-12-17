@@ -140,6 +140,14 @@ data class OrderDto(
     val invoice: InvoiceDto? = null,
     /** 0.17: lines the server trimmed to the stock on hand when the order arrived (null = nothing was cut; older servers send none). */
     val stockCuts: List<StockCutDto>? = null,
+    /**
+     * 0.18 phone orders: "visit" | "phone". Null = the server didn't say (older server), so the tablet keeps what it has.
+     * [contactName] / [contactVia] (call|text|viber|messenger) say who ordered and how; [bookedBy] is set when office staff booked it.
+     */
+    val source: String? = null,
+    val contactName: String? = null,
+    val contactVia: String? = null,
+    val bookedBy: PersonDto? = null,
 )
 
 /** One order line cut for stock (quantities in base units): [accepted] 0 = the line was removed. */
@@ -263,6 +271,11 @@ data class OrderInput(
     /** 0.15: discount (5|10|20) and payment terms (30|60) the agent asks a manager for; null = not asked. */
     val discountRequested: Int? = null,
     val termsRequested: Int? = null,
+    /** 0.18: "phone" for an order booked by call/text/Viber/Messenger (no visit, no photos); null = a visit order (omitted from the JSON). */
+    val source: String? = null,
+    val contactName: String? = null,
+    /** call | text | viber | messenger */
+    val contactVia: String? = null,
     val lines: List<OrderLineInput>,
 )
 

@@ -131,4 +131,17 @@ class ReceiptFormatterTest {
         assertEquals("ORDER SLIP", ReceiptFormatter.format(data).map { it.text }[1])
         assertEquals("Order: #12", ReceiptFormatter.format(data).map { it.text }[3])
     }
+
+    @Test fun phoneOrderPrintsWhoAndHowUnderTheAgent() {
+        val text = ReceiptFormatter.format(data.copy(byPhone = "Maria (Viber)")).map { it.text }
+        assertEquals("Agent: Ramon Dela Cruz", text[5])
+        assertEquals("By phone: Maria (Viber)", text[6])
+        assertEquals("Store: Aling Nena Store", text[7])
+        // A long name wraps inside 32 columns.
+        val long = ReceiptFormatter.format(data.copy(byPhone = "Maria Clara delos Santos-Villanueva (Messenger)")).map { it.text }
+        assertTrue(long.toString(), long.all { it.length <= 32 })
+        assertTrue(long.any { it.startsWith("By phone: ") })
+        // A visit order has no such line.
+        assertTrue(ReceiptFormatter.format(data).none { it.text.startsWith("By phone") })
+    }
 }

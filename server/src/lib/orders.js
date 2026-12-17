@@ -61,6 +61,7 @@ const orderInclude = {
   agent: { select: { id: true, firstName: true, lastName: true } },
   deliveredBy: { select: { id: true, firstName: true, lastName: true } },
   approvedBy: { select: { id: true, firstName: true, lastName: true } },
+  bookedBy: { select: { id: true, firstName: true, lastName: true } },
   sale: {
     select: {
       subtotal: true, discountPct: true, discount: true, total: true, termsDays: true, dueOn: true, payments: livePayments,
@@ -84,6 +85,11 @@ const shapeOrder = (o) => ({
   notes: o.notes,
   visitClientUuid: o.visitClientUuid || null,
   stockCuts: o.stockCuts || null,
+  // 0.18: phone orders (a store called/texted the agent); bookedBy = office staff who booked it on the web.
+  source: o.source || 'visit',
+  contactName: o.contactName ?? null,
+  contactVia: o.contactVia ?? null,
+  bookedBy: userRef(o.bookedBy),
   // 0.15: total = subtotal - granted discount. What was asked, what a manager granted, and the invoice once delivered.
   subtotal: o.subtotal,
   discountRequested: o.discountRequested ?? null,
@@ -118,6 +124,7 @@ const shapeStoreOrder = (o) => ({
   id: o.id,
   clientUuid: o.clientUuid,
   status: o.status,
+  source: o.source || 'visit',
   customer: { id: o.customer.id, clientUuid: o.customer.clientUuid, name: o.customer.name },
   agent: userRef(o.agent),
   orderedAt: o.orderedAt,

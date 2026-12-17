@@ -76,6 +76,10 @@ internal fun OrderWithLines.toModel() = Order(
     approvalNote = order.approvalNote,
     invoice = InvoiceJson.decode(order.invoiceJson),
     stockCuts = StockCutsJson.decode(order.stockCutsJson),
+    isPhone = order.source.equals("PHONE", ignoreCase = true),
+    contactName = order.contactName,
+    contactVia = PhoneVia.fromWire(order.contactVia),
+    bookedByName = order.bookedByName,
 )
 
 /** The server's invoice of a delivered order, kept as JSON in one column (orders.invoiceJson). */
@@ -128,6 +132,12 @@ internal fun OrderDto.toEntities(existing: OrderEntity?, now: Long): Pair<OrderE
         approvalNote = approvalNote,
         invoiceJson = InvoiceJson.encode(invoice),
         stockCutsJson = StockCutsJson.encode(stockCuts),
+        // 0.18: an older server sends no `source` at all (null): keep the tablet's own phone data. When it does send one
+        // it is the truth ("visit" is a real answer, not a missing field), including bookedBy (null = the agent booked it).
+        source = source?.uppercase() ?: existing?.source ?: "VISIT",
+        contactName = if (source != null) contactName else existing?.contactName,
+        contactVia = if (source != null) contactVia?.uppercase() else existing?.contactVia,
+        bookedByName = if (source != null) bookedBy?.let { "${it.firstName} ${it.lastName}".trim() } else existing?.bookedByName,
     )
     val rows = lines.map { OrderLineEntity(orderClientUuid = clientUuid, itemId = it.itemId, name = it.name, unit = it.unit,
         qty = it.qty, unitPrice = it.unitPrice, lineTotal = it.lineTotal, deliveredQty = it.deliveredQty,

@@ -5,6 +5,7 @@ export const CAN = {
   pos: ['MANAGER', 'CASHIER'],
   orders: ['MANAGER', 'INVENTORY', 'AGENT'],
   orderActions: ['MANAGER', 'INVENTORY'],
+  orderBook: ['MANAGER', 'INVENTORY'],
   stores: ['MANAGER', 'INVENTORY'],
   trucks: ['MANAGER', 'INVENTORY'],
   truckApprove: ['MANAGER'],

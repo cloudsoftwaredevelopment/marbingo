@@ -122,6 +122,8 @@ class FakeOrders(private val stores: FakeStores = FakeStores()) : OrderRepositor
     var lastVisit: String? = null
     /** (discountRequested, termsRequested) of the last placed order. */
     var lastAsked: Pair<Int?, Int?> = null to null
+    /** The phone contact passed to the last place() call (null = a visit order). */
+    var lastPhone: PhoneContact? = null
     override fun recent(limit: Int): Flow<List<Order>> = all
     override fun forStore(storeClientUuid: String) = all.map { l -> l.filter { it.storeClientUuid == storeClientUuid } }
     override fun observe(clientUuid: String) = all.map { l -> l.firstOrNull { it.clientUuid == clientUuid } }
@@ -131,9 +133,10 @@ class FakeOrders(private val stores: FakeStores = FakeStores()) : OrderRepositor
     override suspend fun anyOrder(clientUuid: String): Order? = (all.value + others.value).firstOrNull { it.clientUuid == clientUuid }
     override suspend fun place(
         storeClientUuid: String, lines: List<CartLine>, notes: String?, visitClientUuid: String?,
-        discountRequested: Int?, termsRequested: Int?,
+        discountRequested: Int?, termsRequested: Int?, phone: PhoneContact?,
     ): String {
         lastVisit = visitClientUuid
+        lastPhone = phone
         lastAsked = discountRequested to termsRequested
         val id = UUID.randomUUID().toString()
         val ls = lines.map { OrderLine(it.item.id, it.item.name, it.item.unit, it.qty, it.item.sellingPrice, it.total, null, it.priced.parts) }
@@ -143,7 +146,8 @@ class FakeOrders(private val stores: FakeStores = FakeStores()) : OrderRepositor
             Order(id, null, storeClientUuid, storeName, Sample.session.name, System.currentTimeMillis(), OrderStatus.PENDING,
                 SyncState.QUEUED, null, notes, ls.sumOf { it.lineTotal }, ls, null, null,
                 discountRequested = discountRequested, termsRequested = termsRequested,
-                approval = if (asked) Approval.PENDING else Approval.NONE),
+                approval = if (asked) Approval.PENDING else Approval.NONE,
+                isPhone = phone != null, contactName = phone?.name, contactVia = phone?.via),
         ) + all.value
         return id
     }

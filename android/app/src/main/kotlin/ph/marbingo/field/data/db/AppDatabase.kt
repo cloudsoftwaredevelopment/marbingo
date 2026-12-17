@@ -12,7 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  * ships a real Migration (see [MIGRATION_1_2], [MIGRATION_2_3]). Version 2 adds store locations and the GPS outbox;
  * version 3 adds pack pricing; version 4 adds the truck tables; version 5 adds the device-log outbox;
  * version 6 adds visits with photo evidence; version 7 adds other agents' orders as store history;
- * version 8 adds discounts/terms; version 9 adds stock cuts on orders and the block-out-of-stock switch.
+ * version 8 adds discounts/terms; version 9 adds stock cuts on orders and the block-out-of-stock switch; version 10 adds phone orders.
  */
 @Database(
     entities = [ItemEntity::class, CustomerEntity::class, OrderEntity::class, OrderLineEntity::class, SyncMetaEntity::class,
@@ -21,7 +21,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DeviceEventEntity::class, VisitEntity::class, VisitPhotoEntity::class,
         StoreOrderEntity::class, StoreOrderLineEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -45,7 +45,7 @@ abstract class AppDatabase : RoomDatabase() {
 }
 
 /** Every migration, oldest first (the app and MigrationTest use the same list). */
-val ALL_MIGRATIONS: Array<Migration> get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
+val ALL_MIGRATIONS: Array<Migration> get() = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
 
 /** v1 -> v2: store pin columns on customers, the GPS outbox and the tracking meta row. Pure additions: nothing is dropped. */
 val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -211,5 +211,15 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `orders` ADD COLUMN `stockCutsJson` TEXT")
         db.execSQL("ALTER TABLE `sync_meta` ADD COLUMN `blockOutOfStock` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+/** v9 -> v10 (0.18 phone orders): who ordered, how, and who in the office booked it. Pure additions; old orders are visit orders. */
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `orders` ADD COLUMN `source` TEXT NOT NULL DEFAULT 'VISIT'")
+        db.execSQL("ALTER TABLE `orders` ADD COLUMN `contactName` TEXT")
+        db.execSQL("ALTER TABLE `orders` ADD COLUMN `contactVia` TEXT")
+        db.execSQL("ALTER TABLE `orders` ADD COLUMN `bookedByName` TEXT")
     }
 }

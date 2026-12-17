@@ -541,4 +541,47 @@ class ScreenshotTest {
         rule.waitForIdle()
         assertEquals(1, update.checks)
     }
+    /** 0.18 phone orders: the Photos step offer, the dialog, the Items line, an office-booked order and the slip. */
+    @Test fun phoneOrderUi() {
+        assumeTrue(dir != null)
+        val deps = FakeDeps()
+        val now = System.currentTimeMillis()
+        val office = Order("o-81", 81, "store-1", "Aling Nena Sari-Sari", "Ramon Dela Cruz", now - 1_800_000L, OrderStatus.PENDING, SyncState.SYNCED, null, null,
+            62000, listOf(OrderLine(1, "Jasmine rice", "kg", 10, 6200, 62000, null)), null, null,
+            isPhone = true, contactName = "Maria Santos", contactVia = ph.marbingo.field.data.PhoneVia.VIBER, bookedByName = "Ana Reyes")
+        deps.orders.all.value = listOf(office)
+        rule.setContent { FieldApp(depsOverride = deps) }
+        rule.onAllNodesWithText("New order").onFirst().performClick()
+        rule.onNodeWithText("Aling Nena Sari-Sari").performClick()
+        rule.onNodeWithText("Order by phone or message").assertExists()
+        rule.onNodeWithText("Not at the store? Book what they asked for by call, text, Viber or Messenger.").assertExists()
+        shot("72-photos-step-phone-button")
+        rule.onNodeWithText("Order by phone or message").performClick()
+        rule.onNodeWithText("Who ordered?").assertExists()
+        rule.onNodeWithText("Continue").assertIsNotEnabled()
+        shot("73-phone-dialog-empty")
+        rule.onAllNodes(hasSetTextAction()).onFirst().performTextReplacement("Maria Santos")
+        rule.onNodeWithText("Viber").performClick()
+        rule.onNodeWithText("Continue").assertIsEnabled()
+        shot("74-phone-dialog-filled")
+        rule.onNodeWithText("Continue").performClick()
+        rule.onNodeWithText("2  Phone").assertExists()
+        rule.onNodeWithText("By phone: Maria Santos · Viber").assertExists()
+        rule.onAllNodesWithText("Jasmine rice").onFirst().performClick()
+        shot("75-items-by-phone-line")
+        rule.onNodeWithText("Review order").performClick()
+        shot("76-review-by-phone")
+        rule.onNodeWithText("Save order").performClick()
+        rule.onNodeWithText("Maria Santos (Viber)").assertExists()
+        shot("77-slip-by-phone")
+        assertEquals("Maria Santos", deps.orders.lastPhone?.name)
+        assertEquals(null, deps.orders.lastVisit)
+
+        rule.onNodeWithContentDescription("Back").performClick()
+        rule.onAllNodesWithText("Orders").onFirst().performClick()
+        shot("78-orders-by-phone-chip")
+        rule.onNodeWithText("#81").performClick()
+        rule.onNodeWithText("Booked by office: Ana Reyes").assertExists()
+        shot("79-order-detail-booked-by-office")
+    }
 }

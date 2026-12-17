@@ -37,6 +37,8 @@ data class ReceiptData(
     val payment: String? = null,
     /** Extra line under the total, e.g. "Asked: 10% off, 30 days (waiting for approval)". */
     val termsNote: String? = null,
+    /** 0.18: who ordered and how for an order booked by phone, e.g. "Maria (Viber)"; printed as "By phone: Maria (Viber)". */
+    val byPhone: String? = null,
 ) {
     companion object {
         const val SALES_TITLE = "SALES RECEIPT"
@@ -65,6 +67,7 @@ object ReceiptFormatter {
         out += ReceiptLine("${r.refLabel}: ${r.ref}")
         out += ReceiptLine("Date: ${r.orderedAt}")
         out += ReceiptLine("Agent: ${r.agentName}")
+        r.byPhone?.takeIf { it.isNotBlank() }?.let { p -> wrap("By phone: $p", columns).forEach { out += ReceiptLine(it) } }
         wrap("Store: ${r.storeName}", columns).forEach { out += ReceiptLine(it) }
         r.storeAddress?.takeIf { it.isNotBlank() }?.let { a -> wrap(a, columns).forEach { out += ReceiptLine(it) } }
         out += ReceiptLine(rule)

@@ -55,6 +55,7 @@ class PrinterRepositoryImpl(private val context: Context, private val customers:
             discountPct = order.discountPct,
             payment = OrderTerms.slipPayment(order),
             termsNote = OrderTerms.slipNote(order),
+            byPhone = order.phoneLabel,
         )
         send(data.toEscPos())
     }

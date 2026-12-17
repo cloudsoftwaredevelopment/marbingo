@@ -83,7 +83,8 @@ async function recomputeAgentDay(prisma, agentId, day) {
     prisma.customer.findMany({ where: { lat: { not: null }, lng: { not: null }, mergedIntoId: null }, select: { id: true, lat: true, lng: true } }),
     prisma.visit.findMany({ where: { agentId, startedAt: evWhere }, select: { startedAt: true } }),
     prisma.visitPhoto.findMany({ where: { visit: { agentId }, takenAt: evWhere }, select: { takenAt: true } }),
-    prisma.order.findMany({ where: { agentId, orderedAt: evWhere }, select: { orderedAt: true } }),
+    // Phone orders prove nothing about where the agent stood, so only visit orders count as evidence.
+    prisma.order.findMany({ where: { agentId, source: 'visit', orderedAt: evWhere }, select: { orderedAt: true } }),
     prisma.sale.findMany({ where: { cashierId: agentId, truckSale: { isNot: null }, soldAt: evWhere }, select: { soldAt: true } }),
     prisma.stopLabel.findMany({ where: { agentId, day } }),
     prisma.agentStop.findMany({ where: { agentId, day }, select: { placeId: true } }),

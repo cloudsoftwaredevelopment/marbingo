@@ -10,6 +10,7 @@ import ph.marbingo.core.net.MarbingoApi
 import ph.marbingo.core.net.TokenStore
 import ph.marbingo.field.data.Iso
 import ph.marbingo.field.data.OrderStatus
+import ph.marbingo.field.data.PhoneVia
 import ph.marbingo.field.data.SyncState
 import ph.marbingo.field.data.toEntities
 import ph.marbingo.field.data.packEntities
@@ -193,6 +194,7 @@ class SyncEngine(
                 db.orders().markError(o.order.clientUuid, "This store is missing on the device.")
                 continue
             }
+            val phone = o.order.source.equals("PHONE", ignoreCase = true)
             inputs += OrderInput(
                 clientUuid = o.order.clientUuid,
                 customerClientUuid = if (cust.serverId == null || cust.dirty) cust.clientUuid else null,
@@ -200,7 +202,10 @@ class SyncEngine(
                 orderedAt = Iso.format(o.order.orderedAt),
                 notes = o.order.notes,
                 cancelReason = if (o.order.status.equals(OrderStatus.CANCELLED.name, ignoreCase = true)) o.order.cancelledReason ?: "Cancelled by agent" else null,
-                visitClientUuid = o.order.visitClientUuid,
+                visitClientUuid = if (phone) null else o.order.visitClientUuid,
+                source = if (phone) "phone" else null,
+                contactName = if (phone) o.order.contactName else null,
+                contactVia = if (phone) PhoneVia.fromWire(o.order.contactVia)?.wire else null,
                 discountRequested = o.order.discountRequested,
                 termsRequested = o.order.termsRequested,
                 lines = o.lines.sortedBy { it.id }.map { OrderLineInput(it.itemId, it.qty) },

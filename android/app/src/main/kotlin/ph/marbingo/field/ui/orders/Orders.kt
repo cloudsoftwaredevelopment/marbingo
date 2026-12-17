@@ -132,6 +132,11 @@ fun OrderDetailScreen(vm: OrderDetailViewModel, nav: NavController) {
                             Text(o.storeName, style = MaterialTheme.typography.titleLarge)
                             Text(Fmt.dateTime(o.orderedAt), style = MbType.monoSmall, color = Mb.Muted)
                             o.agentName?.let { Text("Agent: $it", style = MaterialTheme.typography.bodySmall, color = Mb.Muted) }
+                            if (o.isPhone) Text(
+                                "Ordered by " + listOfNotNull(o.contactName?.takeIf { it.isNotBlank() }, o.contactVia?.label).joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            o.bookedByName?.let { Text("Booked by office: $it", style = MaterialTheme.typography.bodySmall, color = Mb.Muted) }
                         }
                         OrderChips(o)
                     }

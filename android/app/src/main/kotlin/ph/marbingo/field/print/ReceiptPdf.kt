@@ -77,6 +77,7 @@ object ReceiptPdf {
         block((if (order.isSale) "Receipt " else "Order ") + order.reference, bold)
         block((if (order.isSale) "Customer: " else "Store: ") + order.storeName, body)
         block("Agent: ${order.agentName ?: session.name}", body)
+        order.phoneLabel?.let { block("By phone: $it", body) }
         block(Fmt.dateTime(order.orderedAt), mono, gap = 4f)
         divider()
         order.lines.forEach { l ->

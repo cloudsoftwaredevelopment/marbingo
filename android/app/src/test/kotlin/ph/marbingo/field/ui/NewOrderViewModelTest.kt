@@ -12,6 +12,8 @@ import org.junit.Test
 import ph.marbingo.field.data.Order
 import ph.marbingo.field.data.OrderLine
 import ph.marbingo.field.data.OrderStatus
+import ph.marbingo.field.data.PhoneContact
+import ph.marbingo.field.data.PhoneVia
 import ph.marbingo.field.data.SyncStatus
 import ph.marbingo.field.ui.neworder.*
 import ph.marbingo.field.ui.preview.*
@@ -364,6 +366,120 @@ class NewOrderViewModelTest {
         assertFalse(OrderFilter.WAITING.matches(done))
         assertTrue(OrderFilter.DELIVERED.matches(done))
         assertTrue(OrderFilter.ALL.matches(done))
+    }
+
+    // ---- phone orders (0.18) ----
+
+    @Test fun phoneOrderSkipsPhotosAndDiscardsTheEmptyVisit() {
+        val deps = FakeDeps()
+        val vm = NewOrderViewModel(deps)
+        vm.selectStore(Sample.store)
+        assertEquals(OrderStep.VISIT, vm.state.value.step)
+        assertTrue(vm.state.value.canOfferPhone)
+        assertEquals(1, deps.visits.visits.value.size)
+        vm.openPhoneDialog()
+        assertTrue(vm.state.value.phoneDialog)
+        vm.confirmPhone("Maria", PhoneVia.VIBER)
+        val s = vm.state.value
+        assertEquals(OrderStep.ITEMS, s.step); assertFalse(s.phoneDialog)
+        assertEquals(PhoneContact("Maria", PhoneVia.VIBER), s.phone)
+        assertFalse(s.needsPhotos)
+        assertTrue(deps.visits.visits.value.isEmpty()) // the empty visit was forgotten
+        vm.addItem(rice); vm.review()
+        assertEquals(OrderStep.REVIEW, vm.state.value.step)
+    }
+
+    @Test fun phoneContinueNeedsNameAndHow() {
+        val vm = NewOrderViewModel(FakeDeps())
+        vm.selectStore(Sample.store)
+        vm.confirmPhone("   ", PhoneVia.CALL)
+        assertNull(vm.state.value.phone); assertEquals(OrderStep.VISIT, vm.state.value.step)
+        vm.confirmPhone("Maria", null)
+        assertNull(vm.state.value.phone); assertEquals(OrderStep.VISIT, vm.state.value.step)
+        vm.confirmPhone(" Maria ", PhoneVia.TEXT)
+        assertEquals("Maria", vm.state.value.phone?.name) // trimmed
+    }
+
+    @Test fun phoneOrderSavesWithContactAndNoVisit() {
+        val deps = FakeDeps()
+        val vm = NewOrderViewModel(deps)
+        vm.selectStore(Sample.store)
+        vm.confirmPhone("Maria", PhoneVia.MESSENGER)
+        vm.addItem(rice)
+        vm.setDiscount(10)
+        vm.review(); vm.save()
+        assertNotNull(vm.state.value.savedUuid)
+        assertNull(deps.orders.lastVisit)
+        assertEquals(PhoneContact("Maria", PhoneVia.MESSENGER), deps.orders.lastPhone)
+        assertEquals(10 to null, deps.orders.lastAsked)
+        val o = deps.orders.all.value.single()
+        assertTrue(o.isPhone); assertEquals("Maria (Messenger)", o.phoneLabel)
+    }
+
+    @Test fun phoneOrderCanSwitchBackToPhotos() {
+        val deps = FakeDeps()
+        val vm = NewOrderViewModel(deps)
+        vm.selectStore(Sample.store)
+        vm.confirmPhone("Maria", PhoneVia.CALL)
+        vm.addItem(rice)
+        vm.usePhotosInstead()
+        val s = vm.state.value
+        assertNull(s.phone); assertEquals(OrderStep.VISIT, s.step); assertTrue(s.needsPhotos)
+        assertEquals(1, deps.visits.visits.value.size) // a fresh visit started
+        assertNotNull(vm.visit.uuid)
+        assertEquals(1, s.cart.size)
+        vm.takePhoto(); vm.continueFromVisit(); vm.review(); vm.save()
+        assertNull(deps.orders.lastPhone); assertNotNull(deps.orders.lastVisit)
+    }
+
+    @Test fun changingThePhoneAnswersKeepsTheStep() {
+        val vm = NewOrderViewModel(FakeDeps())
+        vm.selectStore(Sample.store)
+        vm.confirmPhone("Maria", PhoneVia.CALL)
+        vm.addItem(rice); vm.review()
+        vm.openPhoneDialog()
+        vm.confirmPhone("Ana", PhoneVia.TEXT)
+        assertEquals(OrderStep.REVIEW, vm.state.value.step)
+        assertEquals(PhoneContact("Ana", PhoneVia.TEXT), vm.state.value.phone)
+    }
+
+    @Test fun truckSaleNeverOffersPhone() {
+        val vm = NewOrderViewModel(truckDeps(), OrderMode.TRUCK_SALE)
+        vm.selectStore(Sample.store)
+        assertFalse(vm.state.value.canOfferPhone)
+        vm.openPhoneDialog(); vm.confirmPhone("Maria", PhoneVia.CALL)
+        assertNull(vm.state.value.phone)
+    }
+
+    @Test fun aResumedVisitWithPhotosHidesThePhoneOption() {
+        val deps = FakeDeps()
+        NewOrderViewModel(deps).pickStoreWithPhoto()
+        val vm = NewOrderViewModel(deps)
+        vm.start(Sample.store.clientUuid, phone = true)
+        assertEquals(OrderStep.ITEMS, vm.state.value.step)
+        assertFalse(vm.state.value.phoneDialog); assertFalse(vm.state.value.canOfferPhone)
+        vm.confirmPhone("Maria", PhoneVia.CALL)
+        assertNull(vm.state.value.phone) // photos exist: a normal visit order
+    }
+
+    @Test fun phoneOrderFromTheStorePageOpensTheDialogAtOnce() {
+        val vm = NewOrderViewModel(FakeDeps())
+        vm.start(Sample.store.clientUuid, phone = true)
+        assertEquals(OrderStep.VISIT, vm.state.value.step)
+        assertTrue(vm.state.value.phoneDialog)
+        vm.dismissPhoneDialog()
+        assertFalse(vm.state.value.phoneDialog); assertNull(vm.state.value.phone) // cancelling stays on Photos
+    }
+
+    @Test fun phoneOrderWorksWithRepeatLastOrder() {
+        val deps = FakeDeps()
+        val first = NewOrderViewModel(deps)
+        first.pickStoreWithPhoto(); first.addItem(rice); first.review(); first.save()
+        val last = deps.orders.all.value.single()
+        val vm = NewOrderViewModel(FakeDeps(orders = deps.orders, stores = deps.stores))
+        vm.start(Sample.store.clientUuid, last.clientUuid, phone = true)
+        assertEquals(1, vm.state.value.cart.size)
+        assertTrue(vm.state.value.phoneDialog)
     }
 
     // ---- truck sale mode ----
