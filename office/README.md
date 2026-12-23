@@ -1,4 +1,6 @@
-# Marbingo Office (Google Play)
+# Mamarbz, the Office app (Google Play)
+
+The name people see is **Mamarbz** (`app_name` in `strings.xml`, `manifest.webmanifest`, the sign-in page and the page title).
 
 A small Android app that opens the back office (`https://mamarbz.com`) full screen, using the phone's browser (Trusted Web Activity).
 There is no app code here: change the website and deploy it, and the app shows the change. Build a new version only for the app's
