@@ -36,7 +36,7 @@ After `schema.prisma` changes: `npx prisma migrate dev`.
 maria@ (Manager) · jose@ (Inventory) · ana@ (Cashier) · ramon@ (Agent) — all `@marbingo.test`.
 
 ## Deploy
-Nginx config at `/etc/nginx/sites-available/marbingo` is **not enabled** — replace `DOMAIN`, symlink, `nginx -t`, reload, `certbot --nginx -d DOMAIN`.
+Live at `https://mamarbz.com`, behind nginx with a Let's Encrypt certificate. See **Deploy** in `CLAUDE.md`.
 
 ## Not built yet (HANDOFF §9)
 Inventory list / edit-item screen (API `PUT /api/items/:id` + restock exist), stock-history view.
