@@ -40,3 +40,11 @@ test('no demo password in the web app', () => {
     assert.ok(!fs.readFileSync(f).includes('marbingo123'), f);
   }
 });
+
+test('the privacy and deletion pages Google Play links to are filled in', () => {
+  for (const f of ['privacy.html', 'delete-account.html']) {
+    const page = fs.readFileSync(pub(f), 'utf8');
+    assert.deepEqual(page.match(/__[A-Z_]+__/g) || [], [], `${f} still has blanks`);
+    assert.match(page, /mailto:[^"?]+@/);
+  }
+});
