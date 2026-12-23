@@ -142,7 +142,7 @@ function Payments({ inv, canVoid, onVoid }) {
   if (!inv.payments.length) return <p className="muted" style={{ margin: 0, fontSize: 14 }}>No payments yet.</p>;
   return (
     <div className="table-wrap">
-      <table className="tbl" style={{ minWidth: 560 }}>
+      <table className="tbl tbl-cards" style={{ minWidth: 560 }}>
         <thead><tr>
           <th scope="col">Paid on</th><th scope="col" className="num">Amount</th><th scope="col">How</th><th scope="col">Reference</th>
           <th scope="col">Recorded by</th>{canVoid && <th scope="col"><span className="sr-only">Actions</span></th>}
@@ -150,16 +150,16 @@ function Payments({ inv, canVoid, onVoid }) {
         <tbody>
           {inv.payments.map((p) => (
             <tr key={p.id} style={p.voidedAt ? { color: 'var(--muted)' } : undefined}>
-              <td>{dayLabel(p.paidOn)}</td>
-              <td className="num" style={p.voidedAt ? { textDecoration: 'line-through' } : undefined}>{peso(p.amount)}</td>
-              <td>{methodLabel(p.method)}</td>
-              <td>
+              <td data-label="Paid on">{dayLabel(p.paidOn)}</td>
+              <td data-label="Amount" className="num" style={p.voidedAt ? { textDecoration: 'line-through' } : undefined}>{peso(p.amount)}</td>
+              <td data-label="How">{methodLabel(p.method)}</td>
+              <td data-label="Reference">
                 {p.reference || '—'}
                 {p.note && <span className="sub-note">{p.note}</span>}
                 {p.voidedAt && <span className="sub-note">Voided {fmtD(p.voidedAt)} by {fullName(p.voidedBy)}: {p.voidReason}</span>}
               </td>
-              <td>{fullName(p.receivedBy)}</td>
-              {canVoid && <td>{!p.voidedAt && <button type="button" className="btn btn-ghost btn-sm" onClick={() => onVoid(p)}>Void</button>}</td>}
+              <td data-label="Recorded by">{fullName(p.receivedBy)}</td>
+              {canVoid && <td className="c-actions">{!p.voidedAt && <button type="button" className="btn btn-ghost btn-sm" onClick={() => onVoid(p)}>Void</button>}</td>}
             </tr>
           ))}
         </tbody>
@@ -285,7 +285,7 @@ export default function Receivables() {
             : { overdue: 'Nothing overdue.', due: 'Nothing due in the next 7 days.', unpaid: 'No unpaid invoices.', paid: 'No paid invoices yet.' }[status]}</p>
         ) : (
           <div className="table-wrap">
-            <table className="tbl orders" style={{ minWidth: 900 }}>
+            <table className="tbl orders tbl-cards" style={{ minWidth: 900 }}>
               <thead>
                 <tr>
                   <th scope="col"><span className="sr-only">Expand</span></th>
@@ -301,16 +301,16 @@ export default function Receivables() {
                     <Fragment key={inv.saleId}>
                       <tr className="row-main" tabIndex={0} aria-expanded={isOpen} aria-controls={`inv-${inv.saleId}`} onClick={() => toggle(inv.saleId)}
                         onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); toggle(inv.saleId); } }}>
-                        <td><span className={'chev' + (isOpen ? ' open' : '')} aria-hidden="true">›</span></td>
-                        <td className="ref">#{inv.orderId}</td>
-                        <td>{inv.customer?.name}</td>
-                        <td>{fullName(inv.agent)}</td>
-                        <td style={{ whiteSpace: 'nowrap' }}>{fmtD(inv.deliveredAt)}</td>
-                        <td style={{ whiteSpace: 'nowrap' }}>{dayLabel(inv.dueOn)}<span className="sub">{inv.termsDays} days</span></td>
-                        <td className="num">{peso(inv.total)}{inv.discount > 0 && <span className="sub">{inv.discountPct}% off</span>}</td>
-                        <td className="num">{peso(inv.paid)}</td>
-                        <td className="num"><strong>{peso(inv.balance)}</strong></td>
-                        <td>{chip && <span className={'badge ' + chip.tone}>{chip.text}</span>}</td>
+                        <td className="c-chev"><span className={'chev' + (isOpen ? ' open' : '')} aria-hidden="true">›</span></td>
+                        <td className="ref c-wide">#{inv.orderId}</td>
+                        <td className="c-title">{inv.customer?.name}</td>
+                        <td data-label="Agent">{fullName(inv.agent)}</td>
+                        <td data-label="Delivered" style={{ whiteSpace: 'nowrap' }}>{fmtD(inv.deliveredAt)}</td>
+                        <td data-label="Due" style={{ whiteSpace: 'nowrap' }}>{dayLabel(inv.dueOn)}<span className="sub">{inv.termsDays} days</span></td>
+                        <td data-label="Total" className="num">{peso(inv.total)}{inv.discount > 0 && <span className="sub">{inv.discountPct}% off</span>}</td>
+                        <td data-label="Paid" className="num">{peso(inv.paid)}</td>
+                        <td data-label="Balance" className="num"><strong>{peso(inv.balance)}</strong></td>
+                        <td className="c-wide">{chip && <span className={'badge ' + chip.tone}>{chip.text}</span>}</td>
                       </tr>
                       {isOpen && (
                         <tr className="row-detail" id={`inv-${inv.saleId}`}>

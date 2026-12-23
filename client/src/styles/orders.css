@@ -4,6 +4,11 @@
 .filter-bar .fld { display: flex; flex-direction: column; gap: 4px; }
 .filter-bar .fld label { font-size: 12px; font-weight: 600; color: var(--muted); }
 .filter-bar .fld .input, .filter-bar .fld .select { width: auto; min-width: 150px; font-size: 14px; }
+@media (max-width: 640px) { /* phones: two filters per row, so the list starts higher */
+  .card.filter-bar { gap: 12px; padding: 12px; }
+  .filter-bar .fld { flex: 1 1 130px; min-width: 0; }
+  .filter-bar .fld .input, .filter-bar .fld .select { width: 100%; min-width: 0; padding-left: 10px; padding-right: 8px; }
+}
 .pill .cnt { font: 500 12px var(--font-mono); margin-left: 6px; opacity: .8; }
 .tbl.orders tr.row-main { cursor: pointer; }
 .tbl.orders tr.row-main:hover td { background: var(--ground); }

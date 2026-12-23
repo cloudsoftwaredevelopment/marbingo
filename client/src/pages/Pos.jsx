@@ -30,11 +30,13 @@ export default function Pos() {
   const [mine, setMine] = useState({ sales: [], summary: { count: 0, total: 0 } });
   const scanRef = useRef(null);
   const seq = useRef(0);
+  // Ready for the next scan. Not on phones, where it would open the keyboard over the cart.
+  const focusScan = () => { if (!window.matchMedia('(max-width: 640px)').matches) scanRef.current?.focus(); };
 
   const loadMine = useCallback(() => {
     api.get('/sales/mine').then((r) => setMine({ sales: r.data.sales || [], summary: r.data.summary || { count: 0, total: 0 } })).catch(() => {});
   }, []);
-  useEffect(() => { loadMine(); scanRef.current?.focus(); }, [loadMine]);
+  useEffect(() => { loadMine(); focusScan(); }, [loadMine]);
 
   useEffect(() => {
     const term = q.trim();
@@ -57,7 +59,7 @@ export default function Pos() {
       return [...c, { ...item, qty: 1 }];
     });
     setQ(''); setResults([]);
-    scanRef.current?.focus();
+    focusScan();
   }
 
   async function onEnter(e) {
@@ -92,7 +94,7 @@ export default function Pos() {
   }));
   const endTyping = (id) => setCart((c) => c.map((l) => (l.id === id ? { ...l, draft: undefined } : l)));
   const remove = (id) => setCart((c) => c.filter((l) => l.id !== id));
-  const clear = () => { setCart([]); setErr(''); scanRef.current?.focus(); };
+  const clear = () => { setCart([]); setErr(''); focusScan(); };
 
   const count = cart.reduce((s, l) => s + l.qty, 0);
   // Every line is priced live at the cheapest pack mix; the server re-prices the same way on save.
@@ -107,7 +109,7 @@ export default function Pos() {
       setOk(`Sale #${sale.id} recorded · ${peso(sale.total)}`);
       setCart([]);
       loadMine();
-      scanRef.current?.focus();
+      focusScan();
     } catch (er) {
       setErr(apiError(er).message);
     } finally {
@@ -131,7 +133,7 @@ export default function Pos() {
           <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div className="field">
               <label htmlFor="scan">Scan barcode or search item</label>
-              <input id="scan" ref={scanRef} type="text" className="input mono" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onEnter} autoFocus autoComplete="off" placeholder="Scan or type" />
+              <input id="scan" ref={scanRef} type="text" className="input mono" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onEnter} autoComplete="off" placeholder="Scan or type" />
             </div>
             {results.length > 0 && (
               <ul className="results" aria-label="Search results">
@@ -155,12 +157,12 @@ export default function Pos() {
             <h2 className="h2" style={{ marginBottom: 12 }}>Cart</h2>
             {cart.length === 0 ? <p className="page-sub" style={{ margin: 0 }}>No items yet. Scan a barcode or search above.</p> : (
               <div className="table-wrap">
-                <table className="tbl">
+                <table className="tbl tbl-cards">
                   <thead><tr><th>Item</th><th className="num">Retail price</th><th>Qty</th><th className="num">Total</th><th><span className="sr-only">Remove</span></th></tr></thead>
                   <tbody>
                     {priced.map(({ l, r, up }) => (
                       <tr key={l.id}>
-                        <td style={{ minWidth: 220 }}>
+                        <td className="c-title" style={{ minWidth: 220 }}>
                           {l.name}
                           {l.packs.length > 0 && <span className="sub-note">{partsWithMoney(r.parts, l.unit)}</span>}
                           {up && l.qty + up.addQty <= l.stock && (
@@ -170,16 +172,16 @@ export default function Pos() {
                             </span>
                           )}
                         </td>
-                        <td className="num">{peso(l.price)}</td>
-                        <td>
+                        <td data-label="Retail price" className="num">{peso(l.price)}</td>
+                        <td data-label="Qty" className="c-wide">
                           <div className="stepper">
                             <button type="button" className="btn btn-secondary btn-icon" aria-label={`Decrease ${l.name}`} disabled={l.qty <= 1} onClick={() => setQty(l.id, l.qty - 1)}>−</button>
                             <input type="number" className="input mono" aria-label={`Quantity of ${l.name}`} min="1" max={l.stock} value={l.draft ?? l.qty} onChange={(e) => typeQty(l.id, e.target.value)} onBlur={() => endTyping(l.id)} />
                             <button type="button" className="btn btn-secondary btn-icon" aria-label={`Increase ${l.name}`} disabled={l.qty >= l.stock} onClick={() => setQty(l.id, l.qty + 1)}>+</button>
                           </div>
                         </td>
-                        <td className="num">{peso(r.total)}</td>
-                        <td><button type="button" className="btn btn-ghost btn-sm" onClick={() => remove(l.id)} aria-label={`Remove ${l.name}`}>Remove</button></td>
+                        <td data-label="Total" className="num">{peso(r.total)}</td>
+                        <td className="c-corner"><button type="button" className="btn btn-ghost btn-sm" onClick={() => remove(l.id)} aria-label={`Remove ${l.name}`}>Remove</button></td>
                       </tr>
                     ))}
                   </tbody>

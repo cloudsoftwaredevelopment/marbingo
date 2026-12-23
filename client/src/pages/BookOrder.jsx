@@ -284,7 +284,7 @@ export default function BookOrder() {
             )}
             {cart.length === 0 ? <p className="page-sub" style={{ margin: 0 }}>No items yet.</p> : (
               <div className="table-wrap">
-                <table className="tbl">
+                <table className="tbl tbl-cards">
                   <thead><tr><th scope="col">Item</th><th scope="col" className="num">Retail price</th><th scope="col">Qty</th><th scope="col" className="num">Total</th><th scope="col"><span className="sr-only">Remove</span></th></tr></thead>
                   <tbody>
                     {priced.map((l) => {
@@ -292,7 +292,7 @@ export default function BookOrder() {
                       const over = block && l.qty >= l.cap;
                       return (
                         <tr key={l.id}>
-                          <td style={{ minWidth: 220 }}>
+                          <td className="c-title" style={{ minWidth: 220 }}>
                             {l.name}
                             <span className="sub-note">{num(l.qtyOnHand)} in stock{block && l.qtyOnHand <= 0 ? ' · Out of stock' : ''}</span>
                             {l.packs.length > 0 && l.qty > 0 && <span className="sub-note">{partsWithMoney(l.r.parts, l.unit)}</span>}
@@ -303,8 +303,8 @@ export default function BookOrder() {
                               </span>
                             )}
                           </td>
-                          <td className="num">{peso(l.price)}</td>
-                          <td>
+                          <td data-label="Retail price" className="num">{peso(l.price)}</td>
+                          <td data-label="Qty" className="c-wide">
                             <div className="stepper">
                               <button type="button" className="btn btn-secondary btn-icon" aria-label={`Decrease ${l.name}`} disabled={l.qty <= 1} onClick={() => setQty(l.id, l.qty - 1)}>−</button>
                               <input type="number" className="input mono" aria-label={`Quantity of ${l.name}`} min="1" max={block ? l.cap : undefined} value={cart.find((c) => c.id === l.id)?.draft ?? l.qty}
@@ -312,8 +312,8 @@ export default function BookOrder() {
                               <button type="button" className="btn btn-secondary btn-icon" aria-label={`Increase ${l.name}`} disabled={over} onClick={() => setQty(l.id, l.qty + 1)}>+</button>
                             </div>
                           </td>
-                          <td className="num">{peso(l.r.total)}</td>
-                          <td><button type="button" className="btn btn-ghost btn-sm" onClick={() => remove(l.id)} aria-label={`Remove ${l.name}`}>Remove</button></td>
+                          <td data-label="Total" className="num">{peso(l.r.total)}</td>
+                          <td className="c-corner"><button type="button" className="btn btn-ghost btn-sm" onClick={() => remove(l.id)} aria-label={`Remove ${l.name}`}>Remove</button></td>
                         </tr>
                       );
                     })}
