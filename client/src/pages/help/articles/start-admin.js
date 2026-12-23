@@ -30,7 +30,6 @@ export default [
       { type: 'p', text: 'You may also be signed out if you change your password on another device, or if a Manager deactivates your account.' },
       { type: 'h', text: 'Sign out' },
       { type: 'p', text: 'Press **Sign out** at the bottom of the sidebar. On a phone or tablet, open the menu first (see [[start-phone-tablet|Use the back office on a phone or tablet]]). Always sign out on shared or public computers.' },
-      { type: 'note', text: 'Demo/test accounts: if your shop is running the demo data, you can sign in with maria@marbingo.test (Manager), jose@marbingo.test (Inventory staff), ana@marbingo.test (Cashier) or ramon@marbingo.test (Field agent). The password for all of them is marbingo123. Do not use these on a live shop.' },
       { type: 'faq', items: [
         { q: 'I was signed out suddenly. Why?', a: 'Usually your password was changed or reset, your account was deactivated, or you have not used the app for about a week. Sign in again. If it says your account is not available, ask your Manager.' },
         { q: 'Can I stay signed in on two devices?', a: 'Yes. But changing your password signs out your other devices.' },

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Marbingo Office</string>
+    <!-- ?app=office lets the website tell it is running inside the Play app. -->
+    <string name="launch_url" translatable="false">https://mamarbz.com/?app=office</string>
+    <string name="splash_authority" translatable="false">ph.marbingo.office.splash</string>
+    <string name="asset_statements" translatable="false">[{ \"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": { \"namespace\": \"web\", \"site\": \"https://mamarbz.com\" } }]</string>
+</resources>
