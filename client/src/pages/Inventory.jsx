@@ -188,16 +188,16 @@ export default function Inventory() {
               </div>
               {countErr && <div role="alert" className="banner-err">{countErr}</div>}
               <div className="table-wrap">
-                <table className="tbl" style={{ minWidth: 560 }}>
+                <table className="tbl tbl-cards" style={{ minWidth: 560 }}>
                   <thead><tr><th scope="col">Item</th><th scope="col" className="num">In system</th><th scope="col" className="num">Counted</th></tr></thead>
                   <tbody>
                     {shown.map((i, idx) => {
                       const bad = diff.bad.includes(i.id);
                       return (
                         <tr key={i.id}>
-                          <td><strong style={{ fontWeight: 600 }}>{i.name}</strong>{i.sku && <span className="sub mono">{i.sku}</span>}</td>
-                          <td className="num" style={{ whiteSpace: 'nowrap' }}>{num(i.qtyOnHand)} {unitPlural(i.unit)}</td>
-                          <td className="num">
+                          <td className="c-title"><strong style={{ fontWeight: 600 }}>{i.name}</strong>{i.sku && <span className="sub mono">{i.sku}</span>}</td>
+                          <td data-label="In system" className="num" style={{ whiteSpace: 'nowrap' }}>{num(i.qtyOnHand)} {unitPlural(i.unit)}</td>
+                          <td data-label="Counted" className="num">
                             <input ref={(el) => { inputs.current[i.id] = el; }} className={'input mono' + (bad ? ' invalid' : '')} style={{ maxWidth: 110, textAlign: 'right' }}
                               inputMode="numeric" autoComplete="off" aria-label={`Counted ${i.name}`} aria-invalid={bad}
                               value={typed[i.id] ?? ''} onChange={(e) => setTyped((t) => ({ ...t, [i.id]: e.target.value }))} onKeyDown={focusNext(idx)} />
@@ -219,7 +219,7 @@ export default function Inventory() {
           <p className="empty">{q.trim() ? 'No items match your search.' : 'No items yet.'}</p>
         ) : (
           <div className="table-wrap">
-            <table className="tbl" style={{ minWidth: 840 }}>
+            <table className="tbl tbl-cards" style={{ minWidth: 840 }}>
               <thead>
                 <tr>
                   <th scope="col">Item</th><th scope="col" className="num">Warehouse</th><th scope="col" className="num">On trucks</th><th scope="col" className="num">Retail price</th>
@@ -232,22 +232,22 @@ export default function Inventory() {
                   const cat = typeof i.category === 'string' ? i.category : i.category?.name;
                   return (
                     <tr key={i.id}>
-                      <td>
+                      <td className="c-title">
                         <strong style={{ fontWeight: 600 }}>{i.name}</strong>
                         <span className="sub">{cat || 'No category'}{i.sku && <> · <span className="mono">{i.sku}</span></>}</span>
                       </td>
-                      <td className="num" style={{ whiteSpace: 'nowrap' }}>
+                      <td data-label="Warehouse" className="num" style={{ whiteSpace: 'nowrap' }}>
                         {num(i.qtyOnHand)} {unitPlural(i.unit)}{' '}
                         {low && <span className={'badge ' + (i.qtyOnHand <= 0 ? 'badge-out' : 'badge-low')} style={{ fontFamily: 'var(--font-sans)', marginLeft: 6 }}>{i.qtyOnHand <= 0 ? 'Out' : 'Low'}</span>}
                       </td>
-                      <td className="num" style={{ whiteSpace: 'nowrap' }}>{num(i.onTruck)}</td>
-                      <td className="num" style={{ whiteSpace: 'nowrap' }}>{peso(i.sellingPrice)} / {i.unit}</td>
-                      <td>
+                      <td data-label="On trucks" className="num" style={{ whiteSpace: 'nowrap' }}>{num(i.onTruck)}</td>
+                      <td data-label="Retail price" className="num" style={{ whiteSpace: 'nowrap' }}>{peso(i.sellingPrice)} / {i.unit}</td>
+                      <td data-label="Packs" className="c-wide">
                         {i.packs?.length
                           ? i.packs.map((p) => <span key={p.id ?? p.packTypeId} className="mono" style={{ display: 'block', fontSize: 13, whiteSpace: 'nowrap' }}>{packLabel(p, i.unit)}</span>)
                           : <span className="muted">—</span>}
                       </td>
-                      <td style={{ textAlign: 'right' }}>
+                      <td className="c-actions" style={{ textAlign: 'right' }}>
                         {canStock && <button type="button" className="btn btn-secondary btn-sm" style={{ marginRight: 6 }} aria-label={`Stock for ${i.name}`} onClick={() => setDialog({ item: i })}>Stock</button>}
                         <Link to={`/items/${i.id}/edit`} className="btn btn-secondary btn-sm" aria-label={`Edit ${i.name}`}>Edit</Link>
                       </td>

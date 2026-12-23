@@ -521,7 +521,7 @@ export default function Orders() {
               : 'No orders match these filters.'}</p>
         ) : (
           <div className="table-wrap">
-            <table className="tbl orders" style={{ minWidth: 760 }}>
+            <table className="tbl orders tbl-cards" style={{ minWidth: 760 }}>
               <thead>
                 <tr>
                   <th scope="col"><span className="sr-only">Expand</span></th>
@@ -535,14 +535,14 @@ export default function Orders() {
                   return (
                     <Fragment key={o.id}>
                       <tr className="row-main" tabIndex={0} aria-expanded={isOpen} aria-controls={`ord-${o.id}`} onClick={() => toggle(o.id)} onKeyDown={(e) => rowKey(e, o.id)}>
-                        <td><span className={'chev' + (isOpen ? ' open' : '')} aria-hidden="true">›</span></td>
-                        <td className="ref">#{o.id}</td>
-                        <td>{o.customer?.name}</td>
-                        <td>{fullName(o.agent)}</td>
-                        <td style={{ whiteSpace: 'nowrap' }}>{fmtDT(o.orderedAt)}</td>
-                        <td className="num">{itemCount(o)}</td>
-                        <td className="num">{peso(shownTotal(o))}</td>
-                        <td>
+                        <td className="c-chev"><span className={'chev' + (isOpen ? ' open' : '')} aria-hidden="true">›</span></td>
+                        <td className="ref c-wide">#{o.id}</td>
+                        <td className="c-title">{o.customer?.name}</td>
+                        <td data-label="Agent">{fullName(o.agent)}</td>
+                        <td data-label="Ordered" style={{ whiteSpace: 'nowrap' }}>{fmtDT(o.orderedAt)}</td>
+                        <td data-label="Items" className="num">{itemCount(o)}</td>
+                        <td data-label="Total" className="num">{peso(shownTotal(o))}</td>
+                        <td className="c-wide">
                           <span className="chips">
                             <span className={'badge ' + (BADGE[o.status] || 'badge-none')}>{LABEL[o.status] || o.status}</span>
                             {isPhone(o) && <span className="badge badge-none">By phone</span>}
@@ -581,7 +581,7 @@ export default function Orders() {
                                 <ApprovalPanel key={`${o.id}-${o.approval}-${o.updatedAt || ''}`} order={o} canDecide={approver} onDone={done} />
                               )}
                               <div className="table-wrap">
-                                <table className="tbl" style={{ minWidth: 420 }}>
+                                <table className="tbl tbl-cards" style={{ minWidth: 420 }}>
                                   <thead><tr>
                                     <th scope="col">Item</th><th scope="col" className="num">Qty</th><th scope="col" className="num">Retail price</th>
                                     {o.status === 'delivered' && <th scope="col" className="num">Delivered</th>}
@@ -590,15 +590,15 @@ export default function Orders() {
                                   <tbody>
                                     {o.lines.map((l) => (
                                       <tr key={l.itemId}>
-                                        <td>
+                                        <td className="c-title">
                                           {l.name}
                                           {hasPacks(l.breakdown) && <span className="sub-note">Ordered: {partsWithMoney(l.breakdown, l.unit)}</span>}
                                           {o.status === 'delivered' && hasPacks(l.deliveredBreakdown) && <span className="sub-note">Delivered: {partsWithMoney(l.deliveredBreakdown, l.unit)}</span>}
                                         </td>
-                                        <td className="num">{num(l.qty)}</td>
-                                        <td className="num">{peso(l.unitPrice)}</td>
-                                        {o.status === 'delivered' && <td className="num">{num(l.deliveredQty ?? l.qty)}</td>}
-                                        <td className="num">{peso(o.status === 'delivered' ? deliveredLineTotal(l) : l.lineTotal)}</td>
+                                        <td data-label="Qty" className="num">{num(l.qty)}</td>
+                                        <td data-label="Retail price" className="num">{peso(l.unitPrice)}</td>
+                                        {o.status === 'delivered' && <td data-label="Delivered" className="num">{num(l.deliveredQty ?? l.qty)}</td>}
+                                        <td data-label="Line total" className="num">{peso(o.status === 'delivered' ? deliveredLineTotal(l) : l.lineTotal)}</td>
                                       </tr>
                                     ))}
                                   </tbody>

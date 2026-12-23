@@ -61,6 +61,9 @@
   .mp-mapbox { position: relative; top: 0; height: 60vh; min-height: 60vh; }
 }
 
+/* Phones: the map comes first, the filters and agent list follow. */
+@media (max-width: 640px) { .mp-mapbox { order: -1; } }
+
 /* Device log (map/DeviceLog.jsx): gap tones — bad = no location, warn = location blocked, off = offline only. */
 .dl-bar { position: relative; height: 14px; border-radius: 7px; background: var(--accent-tint); overflow: hidden; }
 .dl-seg { position: absolute; top: 0; bottom: 0; }
