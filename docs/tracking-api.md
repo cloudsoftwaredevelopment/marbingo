@@ -76,6 +76,8 @@ Only the server writes these (`server/src/lib/session.js`, pure parts tested). T
 
 `POST /api/auth/login` from a tablet app older than 0.12 (OkHttp user agent, no `installId`) is refused for AGENT accounts with `426` "This version of the Marbingo Field app is too old. Update the app to sign in.", because those versions sign out without a code. 0.12+ sends `installId` with the login. Browsers are not affected; web logins are never logged.
 
+Wrong passwords are limited for every client (`server/src/lib/loginLimit.js`): 5 for one account from one network, 30 from one network, 50 per hour for one account from anywhere. Then `429` with `Retry-After` and "Too many wrong passwords. Try again in 15 minutes."
+
 | event | written when | `detail` |
 |---|---|---|
 | `signed_in` | An AGENT's tablet reports its session (`POST /api/auth/tablet-session`) | `{ installId, deviceId }` |

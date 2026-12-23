@@ -22,6 +22,7 @@ export default [
       { type: 'h', text: 'If sign-in does not work' },
       { type: 'list', items: [
         '"Email or password is incorrect." Check for typing mistakes and capital letters, then try again.',
+        '"Too many wrong passwords." After 5 wrong tries in a row you have to wait 15 minutes. This protects your account from someone guessing. Then try again carefully.',
         '"Account not available." Your account has been switched off. Ask your Manager.',
         'Forgot your password? Ask your Manager, who looks after accounts in **Admin**.',
       ] },
