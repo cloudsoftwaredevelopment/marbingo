@@ -120,7 +120,7 @@ Orders:
 Sign in online → airplane mode → add a store + take an order (scan a barcode with the camera) → order shows "Waiting to sync" → reconnect → it syncs and appears on web `/orders` → deliver it on the web → app shows Delivered after sync. Also: Bluetooth printer pick + test print + print slip (58mm ESC/POS), Share PDF via Messenger/Viber, sign-out blocked while orders are unsynced.
 
 ## Deploy
-Temporary test host: `marbingo.62-84-181-147.sslip.io` (nginx site enabled, HTTP only). For production: put the real domain in `/etc/nginx/sites-available/marbingo`, reload, `certbot --nginx -d DOMAIN`, and update the Android release `API_BASE_URL`.
+Production: `https://mamarbz.com` (`www` redirects to it), nginx + Let's Encrypt on the shop's VPS. The older `https://169-58-84-85.sslip.io` serves the same app for tablets on 0.18 or older: **never redirect it** (a redirect turns the token refresh into a 4xx and signs the tablet out) and keep it until every tablet reports 0.19 or later. The tablet APK is built on the VPS, where a local patch sets `API_BASE_URL`; the URLs in `android/app/build.gradle.kts` are not the ones agents get.
 
 ## Not built yet (HANDOFF §9)
 Stock-history view. (Restock / correct count / bulk **Count stock** on Inventory exist since 0.17.)

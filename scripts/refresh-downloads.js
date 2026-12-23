@@ -52,7 +52,6 @@ const html = `<!doctype html>
   h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: #5E5A52; }
   ol { margin: 0; padding-left: 20px; font-size: 15px; }
   li { margin-bottom: 6px; }
-  .note { font-size: 14px; color: #8A4209; background: #F7E7D6; border-radius: 12px; padding: 12px 14px; }
 </style>
 </head>
 <body>
@@ -69,7 +68,6 @@ const html = `<!doctype html>
       <li>To update, install a newer build over the old one. Your queued orders are kept.</li>
     </ol>
   </section>
-  <p class="note">Test build: sign-in goes over plain HTTP until the shop's domain and HTTPS are set up. Use test accounts only.</p>
 </main>
 </body>
 </html>
