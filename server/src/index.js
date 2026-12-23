@@ -39,7 +39,7 @@ app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
 // Serve the built SPA (production / local verification without nginx).
 const dist = path.join(__dirname, '..', '..', 'client', 'dist');
 if (fs.existsSync(dist)) {
-  app.use(express.static(dist));
+  app.use(express.static(dist, { extensions: ['html'] })); // /privacy and /delete-account are plain pages (client/public)
   app.get('*', (req, res) => res.sendFile(path.join(dist, 'index.html')));
 }
 
