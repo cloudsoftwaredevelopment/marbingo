@@ -8,6 +8,7 @@ const app = express();
 app.set('trust proxy', 1);
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
+if (process.env.DEMO_MODE === '1') app.use(require('./lib/demoMode').demoMode);
 
 app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads'), { maxAge: '7d' }));
 

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import api, { TOKEN_KEY, REFRESH_KEY, USER_KEY, setLogoutHandler } from '../lib/api';
+import { belongsOnDemo, goToDemo } from '../lib/playApp';
 
 const AuthContext = createContext(null);
 
@@ -26,6 +27,10 @@ export function AuthProvider({ children }) {
   useEffect(() => { setLogoutHandler(logout); }, [logout]);
 
   const login = useCallback(async (email, password) => {
+    if (belongsOnDemo(email)) {
+      await goToDemo(email, password);
+      return new Promise(() => {}); // the demo site is opening
+    }
     const { data } = await api.post('/auth/login', { email, password });
     localStorage.setItem(TOKEN_KEY, data.accessToken);
     localStorage.setItem(REFRESH_KEY, data.refreshToken);

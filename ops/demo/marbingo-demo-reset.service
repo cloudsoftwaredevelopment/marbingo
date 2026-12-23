@@ -1,0 +1,20 @@
+[Unit]
+Description=Reset the Mamarbz demo to fresh made-up data
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=marbdemo
+Group=marbdemo
+WorkingDirectory=/srv/marbingo-demo/server
+Environment=NODE_ENV=production DEMO_MODE=1 TZ=Asia/Manila
+EnvironmentFile=/etc/marbingo-demo.env
+ExecStart=/usr/bin/node prisma/seed.js
+ExecStartPost=/usr/bin/find uploads uploads-private -type f -delete
+MemoryMax=600M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+InaccessiblePaths=-/var/www/marbingo -/var/backups/marbingo
+ReadWritePaths=/srv/marbingo-demo/server/uploads /srv/marbingo-demo/server/uploads-private

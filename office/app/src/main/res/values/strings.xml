@@ -4,5 +4,9 @@
     <!-- ?app=office lets the website tell it is running inside the Play app. -->
     <string name="launch_url" translatable="false">https://mamarbz.com/?app=office</string>
     <string name="splash_authority" translatable="false">ph.marbingo.office.splash</string>
-    <string name="asset_statements" translatable="false">[{ \"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": { \"namespace\": \"web\", \"site\": \"https://mamarbz.com\" } }]</string>
+    <string name="asset_statements" translatable="false">[{ \"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": { \"namespace\": \"web\", \"site\": \"https://mamarbz.com\" } }, { \"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": { \"namespace\": \"web\", \"site\": \"https://demo.mamarbz.com\" } }]</string>
+    <!-- Google's reviewers sign in to the demo server (made-up data): no address bar there either. -->
+    <string-array name="trusted_origins" translatable="false">
+        <item>https://demo.mamarbz.com</item>
+    </string-array>
 </resources>

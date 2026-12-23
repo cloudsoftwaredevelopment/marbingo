@@ -1,6 +1,12 @@
 require('dotenv').config({ path: require('path').join(__dirname, '..', '.env') });
 const bcrypt = require('bcryptjs');
 const prisma = require('../src/db');
+
+// Wipes every table. On a live server only the demo database may be seeded (ops/demo).
+if (process.env.NODE_ENV === 'production' && process.env.DEMO_MODE !== '1') {
+  console.error('Refusing to seed: this is a live server and not the demo.');
+  process.exit(1);
+}
 const { routeBetween } = require('../src/lib/osrm');
 const { manilaParts, haversine } = require('../src/lib/tracking');
 const { recomputeDay } = require('../src/routes/tracking');
@@ -9,7 +15,9 @@ const truckOps = require('../src/lib/truckOps');
 
 const DAYS = 120;
 const MANILA_MS = 8 * 3600 * 1000;
-const PASSWORD = 'marbingo123';
+const PASSWORD = process.env.SEED_PASSWORD || 'marbingo123';
+const EMAIL_DOMAIN = process.env.SEED_EMAIL_DOMAIN || 'marbingo.test';
+const SHOP_NAME = process.env.SEED_SHOP_NAME || 'Marbingo';
 
 const CATEGORIES = ['Rice & grains', 'Canned goods', 'Noodles', 'Oil & condiments', 'Baking', 'Beverages', 'Snacks', 'Household'];
 
@@ -62,10 +70,10 @@ const WORK = { start: 7 * 60, end: 18 * 60 };
 const TICK_S = 15;
 
 const USERS = [
-  ['Maria', 'Santos', 'MANAGER', 'maria@marbingo.test', 'EMP-0001'],
-  ['Jose', 'Reyes', 'INVENTORY', 'jose@marbingo.test', 'EMP-0002'],
-  ['Ana', 'Cruz', 'CASHIER', 'ana@marbingo.test', 'EMP-0003'],
-  ['Ramon', 'Dela Cruz', 'AGENT', 'ramon@marbingo.test', 'EMP-0004']
+  ['Maria', 'Santos', 'MANAGER', `maria@${EMAIL_DOMAIN}`, 'EMP-0001'],
+  ['Jose', 'Reyes', 'INVENTORY', `jose@${EMAIL_DOMAIN}`, 'EMP-0002'],
+  ['Ana', 'Cruz', 'CASHIER', `ana@${EMAIL_DOMAIN}`, 'EMP-0003'],
+  ['Ramon', 'Dela Cruz', 'AGENT', `ramon@${EMAIL_DOMAIN}`, 'EMP-0004']
 ];
 
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -214,7 +222,7 @@ async function main() {
   const now = new Date();
   await prisma.$executeRawUnsafe('TRUNCATE payments, truck_count_lines, truck_counts, truck_sales, truck_moves, truck_transfer_lines, truck_transfers, truck_periods, truck_stock, trucks, track_cache, agent_stops, location_points, order_lines, orders, customers, sale_lines, sales, stock_moves, item_packs, pack_types, items, categories, users, settings RESTART IDENTITY CASCADE');
 
-  await prisma.setting.createMany({ data: [{ key: 'shop_name', value: 'Marbingo' }, { key: 'shop_mark', value: 'MB' }] });
+  await prisma.setting.createMany({ data: [{ key: 'shop_name', value: SHOP_NAME }, { key: 'shop_mark', value: 'MB' }] });
 
   const passwordHash = await bcrypt.hash(PASSWORD, 10);
   const users = {};
@@ -485,7 +493,7 @@ async function main() {
         <> COALESCE((SELECT SUM(change) FROM truck_moves m WHERE m.truck_id = k.truck_id AND m.item_id = k.item_id), 0)`
   );
   console.log('Seed complete');
-  console.log(`  users: ${USERS.length} (password ${PASSWORD})`);
+  console.log(`  users: ${USERS.length} (password ${process.env.SEED_PASSWORD ? 'from SEED_PASSWORD' : PASSWORD})`);
   console.log(`  categories: ${CATEGORIES.length}, items: ${items.length}`);
   console.log(`  sales: ${sales.length}, lines: ${lines.length}, stock moves: ${moves.length}`);
   const delivered = orderRows.filter((o) => o.status === 'delivered').length;
