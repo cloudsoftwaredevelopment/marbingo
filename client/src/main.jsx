@@ -3,7 +3,10 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import App from './App';
+import { takeDemoSession } from './lib/playApp';
 import './styles/global.css';
+
+takeDemoSession();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

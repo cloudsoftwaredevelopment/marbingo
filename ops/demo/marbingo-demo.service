@@ -1,0 +1,23 @@
+[Unit]
+Description=Mamarbz demo (made-up data, for Google Play reviewers)
+After=network.target postgresql.service
+
+[Service]
+User=marbdemo
+Group=marbdemo
+WorkingDirectory=/srv/marbingo-demo/server
+Environment=NODE_ENV=production DEMO_MODE=1 PORT=5004 TZ=Asia/Manila
+EnvironmentFile=/etc/marbingo-demo.env
+ExecStart=/usr/bin/node src/index.js
+Restart=on-failure
+RestartSec=5
+MemoryMax=400M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+InaccessiblePaths=-/var/www/marbingo -/var/backups/marbingo
+ReadWritePaths=/srv/marbingo-demo/server/uploads /srv/marbingo-demo/server/uploads-private
+
+[Install]
+WantedBy=multi-user.target

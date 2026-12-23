@@ -1,6 +1,10 @@
 // Loads every article file in ./articles (each `export default [ {article}, … ]`) and flattens them.
 // Adding a new articles/*.js file is enough — no wiring needed.
 import { can } from '../../lib/roles';
+import { inPlayApp } from '../../lib/playApp';
+
+// The Google Play app must not send people to an app download outside Google Play.
+const NOT_IN_PLAY_APP = new Set(['app-install', 'app-update']);
 
 const modules = import.meta.glob('./articles/*.js', { eager: true });
 
@@ -32,6 +36,7 @@ const ALL_ROLES = ['MANAGER', 'INVENTORY', 'CASHIER', 'AGENT'];
 const byId = new Map();
 for (const a of RAW) {
   if (!a || !a.id || !a.title) continue;
+  if (inPlayApp && NOT_IN_PLAY_APP.has(a.id)) continue;
   byId.set(a.id, {
     id: a.id,
     title: a.title,
