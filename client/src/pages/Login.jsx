@@ -56,7 +56,6 @@ export default function Login() {
           <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
         </form>
       </main>
-      <p className="login-note">Demo accounts: maria@ / jose@ / ana@ / ramon@marbingo.test · password marbingo123</p>
     </div>
   );
 }
