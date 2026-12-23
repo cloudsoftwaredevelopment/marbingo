@@ -7,6 +7,7 @@ const { fail, wrap, publicUser } = require('../lib/http');
 const C = require('../lib/signOutCode');
 const S = require('../lib/session');
 const { hub } = require('../lib/liveHub');
+const { loginLimit, waitText } = require('../lib/loginLimit');
 
 function tokens(user) {
   return {
@@ -15,12 +16,34 @@ function tokens(user) {
   };
 }
 
+// Too many wrong passwords (lib/loginLimit.js): 429 + Retry-After, even for the right password until the wait is over.
+const tooMany = (res, ms) => res.set('Retry-After', String(Math.ceil(ms / 1000))).status(429).json({ error: waitText(ms) });
+
 router.post('/login', wrap(async (req, res) => {
   const email = String(req.body.email || '').trim().toLowerCase();
   const password = String(req.body.password || '');
-  const user = email ? await prisma.user.findUnique({ where: { email } }) : null;
-  const ok = user && user.active && (await bcrypt.compare(password, user.passwordHash));
-  if (!ok) return fail(res, 401, 'Email or password is incorrect.');
+  const waiting = loginLimit.blockedFor(email, req.ip);
+  if (waiting) return tooMany(res, waiting);
+  const undo = loginLimit.count(email, req.ip);
+  let user;
+  let ok;
+  try {
+    user = email ? await prisma.user.findUnique({ where: { email } }) : null;
+    ok = user && user.active && (await bcrypt.compare(password, user.passwordHash));
+  } catch (e) {
+    undo(); // our fault, not a wrong password
+    throw e;
+  }
+  if (!ok) {
+    const ms = loginLimit.blockedFor(email, req.ip);
+    if (ms) {
+      console.warn(`login blocked for ${Math.ceil(ms / 60000)} min: ${user ? `user ${user.id}` : 'unknown account'}, from ${req.ip}`);
+      return tooMany(res, ms);
+    }
+    const left = loginLimit.triesLeft(email, req.ip);
+    return fail(res, 401, `Email or password is incorrect.${left <= 2 ? ` ${left} ${left === 1 ? 'try' : 'tries'} left.` : ''}`);
+  }
+  undo();
   // A tablet app older than 0.12 (OkHttp, no installId) could sign out without a manager's code: agents must update.
   // Browsers (the web back office) are not affected.
   if (user.role === 'AGENT' && !S.cleanId(req.body.installId) && /^okhttp\//i.test(req.get('user-agent') || '')) {

@@ -1,6 +1,7 @@
 const router = require('express').Router();
 const S = require('../lib/session');
 const { hub } = require('../lib/liveHub');
+const { loginLimit } = require('../lib/loginLimit');
 const bcrypt = require('bcryptjs');
 const prisma = require('../db');
 const { authenticate, requireRole } = require('../middleware/auth');
@@ -87,6 +88,7 @@ router.put('/:id', wrap(async (req, res) => {
   const revoked = !!(data.passwordHash || (data.active === false && target.active));
   if (data.passwordHash || data.active === false) data.tokenVersion = { increment: 1 };
   const user = await prisma.user.update({ where: { id }, data });
+  if (data.passwordHash) loginLimit.forget(user.email);
   // That signed the agent's tablet out: put it in the device log (never blocks the change).
   if (revoked && target.role === 'AGENT') {
     try {
