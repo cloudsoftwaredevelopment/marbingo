@@ -106,7 +106,7 @@ export default function Help() {
     <div className="page-col kb-page">
       <header className="page-head">
         <p className="eyebrow">Help centre</p>
-        <h1 className="page-title">How to use Marbingo</h1>
+        <h1 className="page-title">How to use Mamarbz</h1>
         <p className="kb-lead">Step-by-step guides for the back office and the Marbingo Field agent app. Showing the guides for <b>{ROLE_LABELS[user?.role] || 'your role'}</b>.</p>
       </header>
 

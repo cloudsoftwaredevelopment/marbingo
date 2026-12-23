@@ -1,6 +1,6 @@
 // Shows /offline.html when a page is opened with no connection. Nothing else is cached, on purpose:
 // app files and data always come from the server, so a deploy is never hidden behind an old copy.
-const CACHE = 'mb-offline-v1'; // bump when offline.html changes
+const CACHE = 'mb-offline-v2'; // bump when offline.html changes
 const OFFLINE = '/offline.html';
 const NOT_PAGES = /^\/(api|uploads|downloads|agent)(\/|$)/;
 
