@@ -7,7 +7,7 @@ import BrandMark from '../components/BrandMark';
 import '../styles/shell.css';
 
 export default function Login() {
-  const { user, login, settings } = useAuth();
+  const { user, login } = useAuth();
   const nav = useNavigate();
   const loc = useLocation();
   const [email, setEmail] = useState('');
@@ -16,8 +16,6 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
 
   if (user) return <Navigate to={homePath(user)} replace />;
-
-  const shop = settings?.shopName || 'Marbingo';
 
   async function submit(e) {
     e.preventDefault();
@@ -38,7 +36,7 @@ export default function Login() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <BrandMark size={40} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 18, lineHeight: 1.1 }}>{shop}</span>
+            <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 18, lineHeight: 1.1 }}>Mamarbz</span>
             <span style={{ fontSize: 12, color: 'var(--muted)' }}>Back office</span>
           </div>
         </div>

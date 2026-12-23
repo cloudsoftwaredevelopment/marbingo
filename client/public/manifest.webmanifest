@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Marbingo Office",
-  "short_name": "Marbingo Office",
-  "description": "Marbingo back office: sales, orders, stock and stores.",
+  "name": "Mamarbz",
+  "short_name": "Mamarbz",
+  "description": "Mamarbz back office: sales, orders, stock and stores.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

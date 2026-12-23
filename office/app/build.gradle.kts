@@ -2,7 +2,7 @@ import java.util.Properties
 
 plugins { id("com.android.application") }
 
-// Marbingo Office: opens the back office (https://mamarbz.com) full screen as a Trusted Web Activity.
+// Mamarbz (the Office app): opens the back office (https://mamarbz.com) full screen as a Trusted Web Activity.
 // The Play upload key and its password live outside the repo. Without this file the bundle is left unsigned.
 val signingFile = file(System.getenv("OFFICE_SIGNING_PROPS") ?: "/home/marbbuild/keystores/marbingo-office-upload.properties")
 
@@ -14,8 +14,8 @@ android {
         applicationId = "ph.marbingo.office" // permanent once uploaded to Google Play
         minSdk = 26
         targetSdk = 36
-        versionCode = 1 // raise for every Play upload
-        versionName = "1.0.0"
+        versionCode = 2 // raise for every Play upload
+        versionName = "1.0.1"
     }
 
     val upload = if (signingFile.canRead()) {
