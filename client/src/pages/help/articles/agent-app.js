@@ -14,7 +14,7 @@ export default [
     blocks: [
       { type: 'p', text: 'Marbingo Field is not in the Play Store. You download it from the shop download page and install it yourself. You only do this once. After that the app updates itself (see [[app-update|Update the app]]).' },
       { type: 'steps', items: [
-        'On the tablet, open Chrome and go to **https://mamarbz.com/downloads/**.',
+        'On the tablet, open Chrome and go to **https://mamarbz.com/agent**.',
         'Tap the newest **marbingo-field** file to download it.',
         'When the download finishes, tap **Open**. If Android asks, allow Chrome to install apps from this source.',
         'Tap **Install**.',
