@@ -21,3 +21,5 @@ sudo -u marbbuild -H bash -euo pipefail -c 'source /etc/profile.d/android-sdk.sh
   cd office && ./gradlew --no-daemon -q :app:lintRelease :app:bundleRelease && ls -l app/build/outputs/bundle/release/'
 ```
 Upload `app-release.aab` in Play Console → Testing → Internal testing → Create new release. Don't build it while a field app release runs.
+Open every new build on a real phone from internal testing before inviting anyone or promoting it: lint and the build did not catch
+the launch crash in 1.0.1 and 1.0.2 (`ManageDataLauncherActivity` missing from the manifest). Never upload or promote those two.

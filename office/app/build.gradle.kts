@@ -14,8 +14,8 @@ android {
         applicationId = "ph.marbingo.office" // permanent once uploaded to Google Play
         minSdk = 26
         targetSdk = 36
-        versionCode = 3 // raise for every Play upload
-        versionName = "1.0.2"
+        versionCode = 4 // raise for every Play upload
+        versionName = "1.0.3"
     }
 
     val upload = if (signingFile.canRead()) {
