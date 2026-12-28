@@ -34,6 +34,14 @@
             </intent-filter>
         </activity>
 
+        <!-- Required: LauncherActivity enables or disables this on every launch, and Android throws if it is not declared
+             (androidbrowserhelper 2.8.0 and older; upstream PR #651). Without it the app closes as soon as it opens. -->
+        <activity
+            android:name="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
+            android:exported="false">
+            <meta-data android:name="android.support.customtabs.trusted.MANAGE_SPACE_URL" android:value="@string/launch_url" />
+        </activity>
+
         <!-- Hands the splash image to the browser. -->
         <provider
             android:name="androidx.core.content.FileProvider"
