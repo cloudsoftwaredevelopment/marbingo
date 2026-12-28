@@ -54,6 +54,7 @@ export default function Login() {
           <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
         </form>
       </main>
+      <p style={{ margin: 0, fontSize: 14, color: 'var(--muted)' }}><a href="/privacy">Privacy policy</a> · <a href="/delete-account">Delete your account</a></p>
     </div>
   );
 }

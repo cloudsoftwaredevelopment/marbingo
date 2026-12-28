@@ -187,6 +187,11 @@ export default function Profile() {
               <button type="submit" className="btn btn-secondary" disabled={savingPw}>Update password</button>
             </div>
           </form>
+
+          <section className="card" aria-labelledby="privacy-h">
+            <h2 id="privacy-h" className="h2">Privacy and account deletion</h2>
+            <p style={{ margin: 0 }}>Read our <a href="/privacy">privacy policy</a>, or <a href="/delete-account">ask us to delete your account and data</a>.</p>
+          </section>
         </div>
       </div>
     </div>
