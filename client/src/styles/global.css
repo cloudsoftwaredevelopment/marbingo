@@ -32,6 +32,14 @@ fieldset.card > legend { padding: 0 6px; font-family: var(--font-display); font-
 .input.mono { font: 500 15px var(--font-mono); }
 .input.invalid, .select.invalid { border-color: var(--danger); }
 
+/* Password box with its eye button (PasswordInput.jsx). Two classes, so the padding beats `.input` in any order. */
+.pw-field { position: relative; }
+.pw-field .input { padding-right: calc(var(--ctl-h) + 4px); }
+.pw-field input::-ms-reveal { display: none; }
+.pw-eye { position: absolute; top: 0; bottom: 0; right: 0; width: var(--ctl-h); padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--muted); cursor: pointer; }
+.pw-eye:hover { color: var(--ink); }
+.pw-eye:focus-visible { outline-offset: -2px; }
+
 .btn {
   min-height: var(--ctl-h); padding: 0 18px; border-radius: var(--r-ctl); border: 1px solid transparent;
   font: 600 15px var(--font-sans); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none;

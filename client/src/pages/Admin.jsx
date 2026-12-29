@@ -3,6 +3,8 @@ import api, { apiError } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { ROLE_LABELS } from '../lib/format';
 import { loadUnits } from '../lib/units';
+import ResetPasswordDialog from '../components/ResetPasswordDialog';
+import PasswordInput from '../components/PasswordInput';
 import '../styles/forms.css';
 import { appOf, appStatus } from '../lib/appVersion.js';
 
@@ -20,6 +22,7 @@ function Users() {
   const [busy, setBusy] = useState(false);
 
   const [latestApp, setLatestApp] = useState(null);
+  const [resetting, setResetting] = useState(null); // the user whose password is being reset
 
   const load = useCallback(() => {
     api.get('/users').then((r) => setUsers(Array.isArray(r.data) ? r.data : r.data.users || [])).catch((e) => setErr(apiError(e).message));
@@ -63,7 +66,7 @@ function Users() {
           <div className="field"><label htmlFor="u-email">Email</label><input id="u-email" type="email" className={'input' + (fe.email ? ' invalid' : '')} value={f.email} onChange={set('email')} required />{fe.email && <span className="err">{fe.email}</span>}</div>
           <div className="field"><label htmlFor="u-role">Role</label>
             <select id="u-role" className="select" value={f.role} onChange={set('role')}>{ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}</select></div>
-          <div className="field"><label htmlFor="u-pw">Temporary password</label><input id="u-pw" type="password" autoComplete="new-password" className={'input' + (fe.password ? ' invalid' : '')} value={f.password} onChange={set('password')} aria-describedby="u-pw-h" /><span id="u-pw-h" className="hint">At least 8 characters.</span>{fe.password && <span className="err">{fe.password}</span>}</div>
+          <div className="field"><label htmlFor="u-pw">Temporary password</label><PasswordInput id="u-pw" autoComplete="new-password" className={'input' + (fe.password ? ' invalid' : '')} value={f.password} onChange={set('password')} aria-describedby="u-pw-h" /><span id="u-pw-h" className="hint">At least 8 characters.</span>{fe.password && <span className="err">{fe.password}</span>}</div>
         </div>
         <div className="actions"><button type="submit" className="btn btn-primary" disabled={busy}>Add user</button></div>
       </form>
@@ -71,28 +74,32 @@ function Users() {
       <div className="card">
         <h2 className="h2" style={{ marginBottom: 12 }}>Users</h2>
         <div className="table-wrap">
-          <table className="tbl">
-            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Employee ID</th><th>Tablet app</th><th>Active</th></tr></thead>
+          <table className="tbl tbl-cards">
+            <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Employee ID</th><th>Tablet app</th><th>Active</th><th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>
               {users.map((u) => (
                 <tr key={u.id}>
-                  <td>{u.firstName} {u.lastName}</td>
-                  <td>{u.email}</td>
-                  <td>
-                    <select className="select" style={{ minWidth: 150 }} aria-label={`Role for ${u.firstName} ${u.lastName}`} value={u.role} disabled={u.id === me?.id} onChange={(e) => update(u, { role: e.target.value })}>
+                  <td className="c-title">{u.firstName} {u.lastName}</td>
+                  <td data-label="Email" className="c-wide">{u.email}</td>
+                  <td data-label="Role" style={{ minWidth: 170 }}>
+                    <select className="select" aria-label={`Role for ${u.firstName} ${u.lastName}`} value={u.role} disabled={u.id === me?.id} onChange={(e) => update(u, { role: e.target.value })}>
                       {ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}
                     </select>
                   </td>
-                  <td className="mono">{u.employeeId}</td>
-                  <td>
+                  <td data-label="Employee ID" className="mono">{u.employeeId}</td>
+                  <td data-label="Tablet app">
                     {appOf(u) || u.role === 'AGENT'
                       ? (() => { const s = appStatus(appOf(u), latestApp); return <span className={'badge ' + s.tone} title={s.title} style={{ whiteSpace: 'nowrap' }}>{s.text}</span>; })()
                       : <span className="muted">—</span>}
                   </td>
-                  <td>
+                  <td data-label="Active">
                     <button type="button" className={'btn btn-sm ' + (u.active ? 'btn-secondary' : 'btn-ghost')} style={u.active ? undefined : { border: '1px solid var(--input-border)' }} aria-pressed={!!u.active} disabled={u.id === me?.id} onClick={() => update(u, { active: !u.active })}>
                       {u.active ? 'Active' : 'Inactive'}
                     </button>
+                  </td>
+                  {/* Your own password is changed in My profile, which asks for the current one. */}
+                  <td className="c-actions">
+                    {u.id !== me?.id && <button type="button" className="btn btn-secondary btn-sm" style={{ whiteSpace: 'nowrap' }} aria-label={`Reset password for ${u.firstName} ${u.lastName}`} onClick={() => setResetting(u)}>Reset password</button>}
                   </td>
                 </tr>
               ))}
@@ -100,6 +107,7 @@ function Users() {
           </table>
         </div>
       </div>
+      {resetting && <ResetPasswordDialog user={resetting} onClose={() => setResetting(null)} />}
     </>
   );
 }
