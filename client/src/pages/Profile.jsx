@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import api, { apiError, TOKEN_KEY, REFRESH_KEY } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { ROLE_LABELS, initials, longDate } from '../lib/format';
+import PasswordInput from '../components/PasswordInput';
 import '../styles/forms.css';
 
 const toForm = (u) => ({ first: u?.firstName || '', last: u?.lastName || '', email: u?.email || '', mobile: u?.mobile || '', addr: u?.address || '' });
@@ -170,16 +171,16 @@ export default function Profile() {
             <div className="grid-fit" style={{ '--min': '200px' }}>
               <div className="field">
                 <label htmlFor="cur">Current password</label>
-                <input id="cur" type="password" autoComplete="current-password" className="input" value={pw.cur} onChange={onPw('cur')} />
+                <PasswordInput id="cur" autoComplete="current-password" className="input" value={pw.cur} onChange={onPw('cur')} />
               </div>
               <div className="field">
                 <label htmlFor="new">New password</label>
-                <input id="new" type="password" autoComplete="new-password" className="input" value={pw.next} onChange={onPw('next')} aria-describedby="pw-hint" />
+                <PasswordInput id="new" autoComplete="new-password" className="input" value={pw.next} onChange={onPw('next')} aria-describedby="pw-hint" />
                 <span id="pw-hint" className="hint">At least 8 characters.</span>
               </div>
               <div className="field">
                 <label htmlFor="confirm">Confirm new password</label>
-                <input id="confirm" type="password" autoComplete="new-password" className="input" value={pw.conf} onChange={onPw('conf')} />
+                <PasswordInput id="confirm" autoComplete="new-password" className="input" value={pw.conf} onChange={onPw('conf')} />
               </div>
             </div>
             <div className="actions">

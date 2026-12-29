@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { ROLE_LABELS } from '../lib/format';
 import { loadUnits } from '../lib/units';
 import ResetPasswordDialog from '../components/ResetPasswordDialog';
+import PasswordInput from '../components/PasswordInput';
 import '../styles/forms.css';
 import { appOf, appStatus } from '../lib/appVersion.js';
 
@@ -65,7 +66,7 @@ function Users() {
           <div className="field"><label htmlFor="u-email">Email</label><input id="u-email" type="email" className={'input' + (fe.email ? ' invalid' : '')} value={f.email} onChange={set('email')} required />{fe.email && <span className="err">{fe.email}</span>}</div>
           <div className="field"><label htmlFor="u-role">Role</label>
             <select id="u-role" className="select" value={f.role} onChange={set('role')}>{ROLES.map((r) => <option key={r} value={r}>{ROLE_LABELS[r]}</option>)}</select></div>
-          <div className="field"><label htmlFor="u-pw">Temporary password</label><input id="u-pw" type="password" autoComplete="new-password" className={'input' + (fe.password ? ' invalid' : '')} value={f.password} onChange={set('password')} aria-describedby="u-pw-h" /><span id="u-pw-h" className="hint">At least 8 characters.</span>{fe.password && <span className="err">{fe.password}</span>}</div>
+          <div className="field"><label htmlFor="u-pw">Temporary password</label><PasswordInput id="u-pw" autoComplete="new-password" className={'input' + (fe.password ? ' invalid' : '')} value={f.password} onChange={set('password')} aria-describedby="u-pw-h" /><span id="u-pw-h" className="hint">At least 8 characters.</span>{fe.password && <span className="err">{fe.password}</span>}</div>
         </div>
         <div className="actions"><button type="submit" className="btn btn-primary" disabled={busy}>Add user</button></div>
       </form>

@@ -21,7 +21,7 @@ export default [
       { type: 'tip', text: 'After your first sign-in, go to **My profile** and change the temporary password. See [[admin-my-profile|Update your profile and password]].' },
       { type: 'h', text: 'If sign-in does not work' },
       { type: 'list', items: [
-        '"Email or password is incorrect." Check for typing mistakes and capital letters, then try again.',
+        '"Email or password is incorrect." Check for typing mistakes and capital letters, then try again. Press the eye icon in the password box to see what you typed.',
         '"Too many wrong passwords." After 5 wrong tries in a row you have to wait 15 minutes. This protects your account from someone guessing. Then try again carefully.',
         '"Account not available." Your account has been switched off. Ask your Manager.',
         'Forgot your password? Ask your Manager to reset it. They give you a temporary one.',
@@ -166,6 +166,7 @@ export default [
         'Type a **New password** of at least 8 characters, then type it again in **Confirm new password**.',
         'Press **Update password**. You will see "Password updated."',
       ] },
+      { type: 'tip', text: 'Press the eye icon in a password box to see what you typed.' },
       { type: 'warn', text: 'Changing your password signs out every other device where you were signed in (for example, a tablet or another browser). The device you used to change it stays signed in.' },
       { type: 'note', text: 'Your **Role**, **Employee ID** and **Member since** date are shown on the left card, but only the shop admin can change them.' },
       { type: 'faq', items: [
@@ -190,7 +191,7 @@ export default [
         'Open **Admin** in the sidebar, then the **Users** tab.',
         'Under **Add user**, fill in **First name**, **Last name** and **Email**.',
         'Choose a **Role**: Manager, Inventory staff, Cashier or Field agent. See [[start-roles|What each role can see and do]].',
-        'Type a **Temporary password** of at least 8 characters.',
+        'Type a **Temporary password** of at least 8 characters. Press the eye icon to see it.',
         'Press **Add user**. You will see "User added."',
       ] },
       { type: 'p', text: 'Each new person automatically gets an **Employee ID**. Tell them their email and temporary password, and ask them to change it in **My profile**.' },

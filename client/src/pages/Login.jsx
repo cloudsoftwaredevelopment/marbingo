@@ -4,6 +4,7 @@ import { useAuth } from '../context/AuthContext';
 import { apiError } from '../lib/api';
 import { homePath } from '../lib/roles';
 import BrandMark from '../components/BrandMark';
+import PasswordInput from '../components/PasswordInput';
 import '../styles/shell.css';
 
 export default function Login() {
@@ -49,7 +50,7 @@ export default function Login() {
           </div>
           <div className="field">
             <label htmlFor="password">Password</label>
-            <input id="password" className="input" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+            <PasswordInput id="password" className="input" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
           </div>
           <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
         </form>
