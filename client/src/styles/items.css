@@ -16,19 +16,20 @@
 @media screen and (max-width: 640px) {
   .tbl.items tbody tr:hover td { background: none; }
   .row-open { font-size: 15px; }
-  .tbl .qty-levels { justify-content: flex-start; }
 }
 
 /* CS / IB / PC boxes (components/QtyInput.jsx) */
 .qty-levels { display: flex; flex-wrap: wrap; gap: 8px; }
-.qty-levels > span { flex: 1 1 72px; min-width: 0; max-width: 220px; display: flex; flex-direction: column; gap: 4px; }
+.qty-levels > span { flex: 1 1 50px; min-width: 0; max-width: 220px; display: flex; flex-direction: column; gap: 4px; }
 .qty-levels > span:only-child { max-width: none; }
 .qty-levels .lv { font: 600 12px var(--font-sans); color: var(--muted); text-align: left; }
 .qty-levels .input { width: 100%; min-width: 0; }
+.qty-levels > span:not(:only-child) .input { padding: 0 8px; }
 .tbl .qty-levels { flex-wrap: nowrap; justify-content: flex-end; }
 .tbl .qty-levels > span { flex: 0 0 76px; }
 .tbl .qty-levels > span:only-child { flex-basis: 110px; }
 .tbl .qty-levels .input { padding: 0 8px; text-align: right; }
+@media screen and (max-width: 640px) { .tbl .qty-levels { justify-content: flex-start; } }
 
 .modal.item-card { max-width: 860px; }
 .item-card h3 { margin: 0; font: 600 18px var(--font-display); }

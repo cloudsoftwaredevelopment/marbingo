@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import api, { apiError } from '../lib/api';
-import { unitPlural } from '../lib/format';
+import { num, unitPlural } from '../lib/format';
 import { useUnits } from '../lib/units';
 import { BLANK_PACKAGING, formSizes, joinQty, packagingForm, packagingPayload, splitText } from '../lib/packaging';
 import BarcodeLabelDialog from '../components/BarcodeLabelDialog';
@@ -154,7 +154,7 @@ export default function AddItem() {
     try {
       const { data } = editing ? await api.put('/items/' + id, fd) : await api.post('/items', fd);
       setWarnings(data?.warnings || []);
-      setSaved(editing ? 'Changes saved.' : `“${f.name.trim()}” was added to inventory with ${qty} ${unitPlural(f.unit)} in stock.`);
+      setSaved(editing ? 'Changes saved.' : `“${f.name.trim()}” was added to inventory with ${num(qty)} ${unitPlural(f.unit)} in stock.`);
       setTried(false);
       setSavedSku(again ? '' : f.sku.trim());
       if (editing && data?.item) { fill(data.item); clearPhoto(); }
@@ -317,7 +317,7 @@ export default function AddItem() {
                     </>
                   )}
                 </div>
-                {f.kind === 'ib' && packed.casePcs && <p className="page-sub mono" role="status" style={{ margin: 0 }}>1 case = {Number(f.inners)} × {packed.innerPcs} = {packed.casePcs} {unitLbl}</p>}
+                {f.kind === 'ib' && packed.casePcs && <p className="page-sub mono" role="status" style={{ margin: 0 }}>1 case = {Number(f.inners)} × {packed.innerPcs} = {num(packed.casePcs)} {unitLbl}</p>}
                 <div className="grid-fit" style={{ '--min': '200px', alignItems: 'start' }}>
                   {levelPrice('casePrice', 'Price per case (₱)', packed.casePcs)}
                   {f.kind === 'ib' && levelPrice('innerPrice', 'Price per inner box (₱)', packed.innerPcs)}
@@ -334,8 +334,8 @@ export default function AddItem() {
                 <label htmlFor="qty">Quantity in stock{editing ? '' : ' *'}</label>
                 {editing
                   ? <input id="qty" className="input mono" value={onHand} readOnly aria-describedby="qty-hint" />
-                  : <QtyInput id="qty" firstRef={qtyRef} item={packed} value={f.qty} onChange={(v) => { setF((p) => ({ ...p, qty: v })); setSrvErr((p) => ({ ...p, fields: { ...p.fields, qty: undefined } })); }} label="Quantity in stock" invalid={!!qtyErr} />}
-                {split && <span className="hint mono" role="status">{editing ? split : `= ${q} ${unitLbl}`}</span>}
+                  : <QtyInput id="qty" firstRef={qtyRef} item={packed} value={f.qty} onChange={(v) => { setF((p) => ({ ...p, qty: v })); setSrvErr((p) => ({ ...p, fields: { ...p.fields, qty: undefined } })); }} label="Quantity in stock" placeholder="0" invalid={!!qtyErr} />}
+                {split && <span className="hint mono" role="status">{editing ? split : `= ${num(q)} ${unitLbl}`}</span>}
                 {editing && <span id="qty-hint" className="hint">Change stock with the Stock button on the Items page</span>}
                 {qtyErr && <span className="err">{qtyErr}</span>}
               </div>
@@ -459,7 +459,7 @@ export default function AddItem() {
                   {previewPacks.map((r) => <span key={r.key}>{typeName(r) || 'Pack'} ({Number(r.size)} {unitLbl}) {peso2(r.price)}</span>)}
                 </div>
               )}
-              <span className="stock">{(q === null ? '—' : q) + ' ' + unitPlural(f.unit) + (split ? ` (${split})` : '') + ' on hand' + (f.sku ? ' · ' + f.sku : '')}</span>
+              <span className="stock">{(q === null ? '—' : num(q)) + ' ' + unitPlural(f.unit) + (split ? ` (${split})` : '') + ' on hand' + (f.sku ? ' · ' + f.sku : '')}</span>
             </div>
           </div>
         </aside>

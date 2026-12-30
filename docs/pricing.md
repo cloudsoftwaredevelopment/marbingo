@@ -48,6 +48,7 @@ The item JSON (GET /api/items, GET /api/items/:id, POST/PUT responses) gains:
   - its size isn't an integer of at least 2;
   - its price isn't above 0;
   - its type or size duplicates another pack on the same item.
+- **Case and inner box** (built-in pack types, `code` `CS` / `IB`; each pack in the item JSON carries its `code`, else `null`) are not set here: they follow the item's `packaging` (`docs/items-api.md`). Such rows inside `packs` are ignored, and omitting `packaging` leaves them unchanged. The two types can be renamed, not deactivated or deleted (409).
 - A pack whose price per unit is **not lower than retail** is allowed, but the response includes `warnings: ["Sack is not cheaper than buying 50 loose."]`.
 
 ## Sales & orders

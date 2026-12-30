@@ -1,4 +1,16 @@
-# Item card API
+# Items API
+
+## Packaging: case, inner box, piece
+
+Stock (`qtyOnHand`), order quantities and prices per unit are always in **base units (pieces)**. Packaging only describes them.
+
+- `casePcs`: pieces in a case (CS), `null` = piece only. `innerPcs`: pieces in an inner box (IB), `null` = none. Both are on every item JSON of `/api/items`.
+- `POST /api/items` and `PUT /api/items/:id` accept `packaging` as a **JSON string** (the form is multipart): `{ "casePcs": 72, "innerPcs": 12, "casePrice": "600", "innerPrice": "" }`, or `null` for piece only. Prices are pesos for the whole case or inner box; blank = no price of its own.
+- Missing `packaging` = unchanged. Rules (`server/src/lib/packaging.js`): whole numbers from 2, an inner box needs a case, a case holds 2 or more full inner boxes. Errors: `fields.casePcs`, `innerPcs`, `casePrice`, `innerPrice`.
+- Prices are stored as `item_packs` rows of the two built-in pack types (`pack_types.code` `CS` and `IB`), always sized from the packaging, so pricing and tablets treat them like any pack (`docs/pricing.md`).
+- CS / IB / PC on screen are worked out by `client/src/lib/packaging.js` (`splitQty`, `joinQty`). The **Inventory Summary** page (`/items/summary`, `pages/InventorySummary.jsx`) uses `GET /api/items`: warehouse stock × `costPrice`, items without a cost price left out of the grand total.
+
+# Item card
 
 Used by the item card on the web Items page (`client/src/components/ItemCard.jsx`). MANAGER and INVENTORY only.
 `GET /api/items` and `GET /api/items/:id` are open to every signed-in role, so keep this data out of them.
