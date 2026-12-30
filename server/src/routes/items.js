@@ -6,6 +6,8 @@ const { imageUpload, saveImage } = require('../lib/upload');
 const { packInclude, shapeItem, validatePacks } = require('../lib/packs');
 const { nextInternalEan } = require('../lib/barcode');
 const { validateStockCount } = require('../lib/stockBlock');
+const { trendBuckets } = require('../lib/periods');
+const { HISTORY_PAGE, diffItem, historyRow, lastTouch, salesSeries } = require('../lib/itemHistory');
 
 router.param('id', idParam('Item not found.'));
 
@@ -169,15 +171,86 @@ router.put('/:id', ...editors, imageUpload.single('photo'), wrap(async (req, res
   delete data.qty;
   if (req.file) data.imageUrl = await savePhoto(req.file);
   const item = await prisma.$transaction(async (tx) => {
+    const before = await tx.item.findUnique({ where: { id }, include });
     // Bump updatedAt explicitly: a packs-only change must still reach tablets doing incremental sync pulls.
     await tx.item.update({ where: { id }, data: pk.packs ? { ...data, updatedAt: new Date() } : data });
     if (pk.packs) {
       await tx.itemPack.deleteMany({ where: { itemId: id } });
       if (pk.packs.length) await tx.itemPack.createMany({ data: pk.packs.map((p) => ({ ...p, itemId: id })) });
     }
-    return tx.item.findUnique({ where: { id }, include });
+    const after = await tx.item.findUnique({ where: { id }, include });
+    const changes = diffItem(before, after); // the edit form sends every field, so only log real differences
+    if (changes.length) await tx.itemEvent.create({ data: { itemId: id, byId: req.user.id, changes } });
+    return after;
   });
   sendItem(res, 200, item, pk.warnings);
+}));
+
+// The item card (docs/items-api.md): who last touched the item, the last store that ordered it, and its history.
+router.get('/:id/activity', ...editors, wrap(async (req, res) => {
+  const id = req.id;
+  const offset = /^\d{1,6}$/.test(String(req.query.offset ?? '')) ? Number(req.query.offset) : 0;
+  const who = { select: { id: true, firstName: true, lastName: true } };
+  const item = await prisma.item.findUnique({ where: { id }, select: { id: true, createdAt: true, createdBy: who } });
+  if (!item) return fail(res, 404, 'Item not found.');
+  const newest = [{ at: 'desc' }, { id: 'desc' }];
+  const [move, event, lastOrder, rows] = await Promise.all([
+    prisma.stockMove.findFirst({ where: { itemId: id, reason: { notIn: ['initial', 'sale'] } }, orderBy: newest, include: { by: who } }),
+    prisma.itemEvent.findFirst({ where: { itemId: id }, orderBy: newest, include: { by: who } }),
+    // Orders count from the moment they are placed; truck sales have no order, so a named store on one counts too.
+    prisma.$queryRaw`
+      (SELECT o.ordered_at AS "at", c.name AS store, ol.qty, o.status::text AS status, o.source::text AS source
+         FROM order_lines ol JOIN orders o ON o.id = ol.order_id JOIN customers c ON c.id = o.customer_id
+        WHERE ol.item_id = ${id} AND o.status <> 'cancelled' ORDER BY o.ordered_at DESC, o.id DESC LIMIT 1)
+      UNION ALL
+      (SELECT s.sold_at, c.name, sl.qty, 'delivered', 'truck'
+         FROM sale_lines sl JOIN sales s ON s.id = sl.sale_id JOIN customers c ON c.id = s.customer_id
+        WHERE sl.item_id = ${id} AND s.channel = 'truck' ORDER BY s.sold_at DESC, s.id DESC LIMIT 1)
+      ORDER BY "at" DESC LIMIT 1`,
+    // "after" = warehouse quantity once that movement was made. stock_moves has no link to its sale, so the channel and
+    // store are matched on item, quantity and exact time (both are written together), and left out unless exactly one fits.
+    prisma.$queryRaw`
+      WITH moves AS (
+        SELECT 'move' AS src, id, "at", reason::text AS kind, change, (SUM(change) OVER (ORDER BY "at", id))::int AS "after", NULL::jsonb AS changes, "by"
+          FROM stock_moves WHERE item_id = ${id}
+      ), page AS (
+        SELECT * FROM moves
+        UNION ALL
+        SELECT 'edit', id, "at", 'edited', NULL, NULL, changes, "by" FROM item_events WHERE item_id = ${id}
+        UNION ALL
+        SELECT 'created', id, created_at, 'created', NULL, NULL, NULL, created_by FROM items
+         WHERE id = ${id} AND NOT EXISTS (SELECT 1 FROM moves WHERE kind = 'initial')
+        ORDER BY "at" DESC, src DESC, id DESC LIMIT ${HISTORY_PAGE + 1} OFFSET ${offset}
+      )
+      SELECT p.src, p.id, p."at", p.kind, p.change, p."after", p.changes, u.id AS "byId", u.first_name AS "firstName", u.last_name AS "lastName", sold.channel, sold.store
+        FROM page p LEFT JOIN users u ON u.id = p."by"
+        LEFT JOIN LATERAL (
+          SELECT MIN(s.channel::text) AS channel, MIN(c.name) AS store
+            FROM sale_lines sl JOIN sales s ON s.id = sl.sale_id LEFT JOIN customers c ON c.id = s.customer_id
+           WHERE p.kind = 'sale' AND sl.item_id = ${id} AND sl.qty = -p.change AND s.sold_at = p."at" AND s.channel <> 'truck'
+          HAVING COUNT(*) = 1
+        ) sold ON TRUE
+       ORDER BY p."at" DESC, p.src DESC, p.id DESC`,
+  ]);
+  res.json({
+    lastTouch: lastTouch(item, event, move),
+    lastOrder: lastOrder[0] || null,
+    history: rows.slice(0, HISTORY_PAGE).map(historyRow),
+    more: rows.length > HISTORY_PAGE,
+  });
+}));
+
+// Sales of one item over time, split by how it was sold.
+router.get('/:id/sales', ...editors, wrap(async (req, res) => {
+  const range = String(req.query.range || '12w');
+  const buckets = trendBuckets(range);
+  if (!buckets) return fail(res, 400, 'Choose 30 days, 12 weeks or 12 months.');
+  if (!(await prisma.item.findUnique({ where: { id: req.id }, select: { id: true } }))) return fail(res, 404, 'Item not found.');
+  const rows = await prisma.$queryRaw`
+    SELECT s.sold_at AS "soldAt", s.channel::text AS channel, o.source::text AS source, sl.qty, sl.line_total AS "lineTotal"
+      FROM sale_lines sl JOIN sales s ON s.id = sl.sale_id LEFT JOIN orders o ON o.sale_id = s.id
+     WHERE sl.item_id = ${req.id} AND s.sold_at >= ${buckets[0].start} AND s.sold_at < ${buckets.at(-1).end}`;
+  res.json({ range, buckets: buckets.map(({ tick, label, current }) => ({ tick, label, current })), series: salesSeries(rows, buckets) });
 }));
 
 // Bulk count: each qty is the counted on-hand quantity. Unchanged items are skipped (no move).

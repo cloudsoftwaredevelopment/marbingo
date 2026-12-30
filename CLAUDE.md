@@ -23,6 +23,7 @@ After `schema.prisma` changes: `npx prisma migrate dev`.
 - Money is **integer centavos** everywhere (DB, API). Client formats with `lib/format.js` (`pesoWhole` reports, `peso` prices).
 - Shop timezone **Asia/Manila**; all period/bucket logic lives in `server/src/lib/periods.js` (weeks start Monday). The server resolves presets.
 - Every stock change writes a `stock_moves` row; `qty_on_hand` must equal the sum of moves. Turnover = units ÷ ((opening+closing)/2) from the ledger (`lib/turnover.js`); opening/closing = warehouse + truck ledgers (total company stock).
+- Every saved edit of an item's details writes an `item_events` row with only what changed (`lib/itemHistory.js` `diffItem`). Any new route that edits items must do the same. The item card reads both: `docs/items-api.md`.
 - Errors: `{ error, fields? }`. Helpers in `server/src/lib/http.js` (`idParam` for `:id` routes, `EMAIL_RE`). Image uploads go through `server/src/lib/upload.js` (rejects non JPG/PNG/WEBP with 400).
 - Stock decrements use a conditional `updateMany where qtyOnHand gte` — never read-then-write.
 - Sessions: `users.token_version` is in every JWT; bump it to revoke sessions (password change, reset, deactivation).
@@ -129,4 +130,4 @@ Sign in online → airplane mode → add a store + take an order (scan a barcode
 Production: `https://mamarbz.com` (`www` redirects to it), nginx + Let's Encrypt on the shop's VPS. The older `https://169-58-84-85.sslip.io` serves the same app for tablets on 0.18 or older: **never redirect it** (a redirect turns the token refresh into a 4xx and signs the tablet out) and keep it until every tablet reports 0.19 or later. The tablet APK is built on the VPS, where a local patch sets `API_BASE_URL`; the URLs in `android/app/build.gradle.kts` are not the ones agents get.
 
 ## Not built yet (HANDOFF §9)
-Stock-history view. (Restock / correct count / bulk **Count stock** on Inventory exist since 0.17.)
+Bulk entry of reorder levels. (Restock / correct count / bulk **Count stock** exist since 0.17; the item card with stock history and sales since 2026-12-30.)

@@ -93,6 +93,7 @@ model User {
   appSeenAt               DateTime?       @map("app_seen_at") @db.Timestamptz
   createdAt               DateTime        @default(now()) @map("created_at") @db.Timestamptz
   itemsCreated            Item[]
+  itemEvents              ItemEvent[]
   sales                   Sale[]
   stockMoves              StockMove[]
   customers               Customer[]      @relation("CustomerCreatedBy")
@@ -152,6 +153,7 @@ model Item {
   updatedAt     DateTime            @updatedAt @map("updated_at") @db.Timestamptz
   saleLines     SaleLine[]
   stockMoves    StockMove[]
+  events        ItemEvent[]
   orderLines    OrderLine[]
   packs         ItemPack[]
   truckStock    TruckStock[]
@@ -238,6 +240,22 @@ model StockMove {
 
   @@index([itemId, at])
   @@map("stock_moves")
+}
+
+/// One saved edit of an item's details (name, price, packs...): who, when and what changed. Stock changes are in
+/// stock_moves instead. Edits from before this table existed are not known.
+model ItemEvent {
+  id      Int      @id @default(autoincrement())
+  itemId  Int      @map("item_id")
+  item    Item     @relation(fields: [itemId], references: [id])
+  byId    Int?     @map("by")
+  by      User?    @relation(fields: [byId], references: [id])
+  at      DateTime @default(now()) @db.Timestamptz
+  /// [{ field, from, to }] from lib/itemHistory.js diffItem().
+  changes Json
+
+  @@index([itemId, at])
+  @@map("item_events")
 }
 
 model Setting {
@@ -428,6 +446,7 @@ model OrderLine {
   /// Snapshot {retail, packs[]} at order time; partial deliveries are re-priced from it.
   pricing      Json?
 
+  @@index([itemId])
   @@map("order_lines")
 }
 

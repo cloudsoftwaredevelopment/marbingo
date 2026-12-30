@@ -4,10 +4,12 @@ import api, { apiError } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { can } from '../lib/roles';
 import { useModal } from './Orders';
-import { countDiff, outOfStockCount, restockPlan } from '../lib/stock';
+import ItemCard from '../components/ItemCard';
+import { countDiff, filterItems, itemSummary, restockPlan, stockStatus } from '../lib/stock';
 import { num, packLabel, peso, unitPlural } from '../lib/format';
 import '../styles/forms.css';
 import '../styles/orders.css';
+import '../styles/items.css';
 
 const listOf = (d) => (Array.isArray(d) ? d : d.items || []);
 
@@ -65,69 +67,79 @@ function StockDialog({ item, onClose, onDone }) {
   );
 }
 
+const NO_FILTER = { status: null, categoryId: null };
+
 export default function Inventory() {
   const [q, setQ] = useState('');
-  const [items, setItems] = useState(null);
+  const [items, setItems] = useState(null); // every item; search and the boxes narrow it in the browser
+  const [cats, setCats] = useState(null);
+  const [filter, setFilter] = useState(NO_FILTER);
+  const [catsOpen, setCatsOpen] = useState(false);
   const [failure, setFailure] = useState('');
   const seq = useRef(0);
   const { user } = useAuth();
   const canStock = can(user, 'stockEdit');
+  const [card, setCard] = useState(null);
   const [dialog, setDialog] = useState(null);
   const [flash, setFlash] = useState('');
-  // Bulk count mode: all items, typed counts keyed by item id.
+  // Bulk count mode: typed counts keyed by item id. It starts from freshly loaded quantities.
   const [counting, setCounting] = useState(false);
-  const [all, setAll] = useState(null);
+  const [fresh, setFresh] = useState(false);
   const [typed, setTyped] = useState({});
   const [saving, setSaving] = useState(false);
   const [countErr, setCountErr] = useState('');
   const inputs = useRef({});
-  const [outCount, setOutCount] = useState(null);
 
-  useEffect(() => {
+  // Resolves to true when the list on screen is up to date.
+  const load = useCallback(() => {
     const my = ++seq.current;
-    const t = setTimeout(() => {
-      api.get('/items', { params: q.trim() ? { q: q.trim() } : {} })
-        .then((r) => { if (my === seq.current) { setItems(listOf(r.data)); setFailure(''); } })
-        .catch((e) => { if (my === seq.current) { setFailure(apiError(e).message); setItems((x) => x || []); } });
-    }, items === null ? 0 : 250);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q]);
-
-  // Out-of-stock total across ALL items (the list above may be filtered).
-  const loadOut = useCallback(() => {
-    api.get('/items').then((r) => setOutCount(outOfStockCount(listOf(r.data)))).catch(() => {});
+    return api.get('/items')
+      .then((r) => { if (my === seq.current) { setItems(listOf(r.data)); setFailure(''); } return true; })
+      .catch((e) => { if (my === seq.current) { setFailure(apiError(e).message); setItems((x) => x || []); } return false; });
   }, []);
-  useEffect(() => { loadOut(); }, [loadOut]);
-
-  function reload() {
-    seq.current++;
-    return api.get('/items', { params: q.trim() ? { q: q.trim() } : {} })
-      .then((r) => { setItems(listOf(r.data)); setFailure(''); })
-      .catch((e) => setFailure(apiError(e).message));
-  }
+  useEffect(() => {
+    load();
+    api.get('/categories').then((r) => setCats(r.data)).catch(() => {}); // without it the box counts the categories in use
+  }, [load]);
 
   function stockSaved(item) {
     setItems((list) => (list || []).map((x) => (x.id === item.id ? { ...x, ...item } : x)));
     setDialog(null);
     setFlash(`${item.name}: now ${num(item.qtyOnHand)} ${unitPlural(item.unit)} in the warehouse.`);
-    loadOut();
   }
 
   function startCount() {
-    setCountErr(''); setTyped({}); setAll(null); setCounting(true); setFlash('');
-    api.get('/items')
-      .then((r) => setAll(listOf(r.data)))
-      .catch((e) => { setCountErr(apiError(e).message); setCounting(false); });
+    setCountErr(''); setTyped({}); setFresh(false); setCounting(true); setFlash('');
+    load().then((ok) => (ok ? setFresh(true) : setCounting(false)));
   }
-  function leaveCount() { setCounting(false); setAll(null); setTyped({}); setCountErr(''); }
+  function leaveCount() { setCounting(false); setTyped({}); setCountErr(''); }
 
-  const shown = useMemo(() => {
-    if (!all) return [];
-    const t = q.trim().toLowerCase();
-    return t ? all.filter((i) => i.name.toLowerCase().includes(t) || (i.sku || '').toLowerCase().includes(t)) : all;
-  }, [all, q]);
-  const diff = useMemo(() => countDiff(all || [], typed), [all, typed]);
+  const all = useMemo(() => items || [], [items]);
+  const summary = useMemo(() => itemSummary(all), [all]);
+  const shown = useMemo(() => filterItems(all, { q, ...(counting ? NO_FILTER : filter) }), [all, q, counting, filter]);
+  const catList = useMemo(() => {
+    const used = new Map(all.map((i) => [i.category?.id ?? 'none', { id: i.category?.id ?? 'none', name: i.category?.name || 'No category' }]));
+    const known = cats || [...used.values()].filter((c) => c.id !== 'none');
+    return [...known, ...(used.has('none') ? [used.get('none')] : [])]
+      .map((c) => ({ id: c.id, name: c.name, count: all.filter((i) => (i.category?.id ?? 'none') === c.id).length }));
+  }, [all, cats]);
+  const categoryTotal = catList.filter((c) => c.id !== 'none').length;
+  const chosen = catList.find((c) => c.id === filter.categoryId);
+
+  const pickStatus = (status) => setFilter((f) => ({ ...f, status: f.status === status ? null : status }));
+  const pickCategory = (id) => setFilter((f) => ({ ...f, categoryId: f.categoryId === id ? null : id }));
+  const catsShown = catsOpen || !!chosen;
+  function toggleCats() { setCatsOpen(!catsShown); setFilter((f) => ({ ...f, categoryId: null })); }
+  function showAll() { setFilter(NO_FILTER); setCatsOpen(false); setQ(''); }
+
+  // The whole row opens the card; its own buttons and links keep their job, and so does selecting text to copy.
+  function rowClick(e, item) {
+    if (e.target.closest('a, button:not(.row-open)') || (!e.target.closest('button') && String(window.getSelection()))) return;
+    e.currentTarget.querySelector('.row-open').focus(); // closing the card puts the focus back here
+    setCard(item);
+  }
+
+  const diff = useMemo(() => countDiff(all, typed), [all, typed]);
 
   async function saveCounts() {
     if (diff.bad.length) { setCountErr('Some counts are not whole numbers. Fix the rows marked in red.'); return; }
@@ -137,8 +149,7 @@ export default function Inventory() {
       const { data } = await api.post('/items/stock-count', { counts: diff.rows.map((r) => ({ itemId: r.itemId, qty: r.qty })) });
       leaveCount();
       setFlash(`Stock count saved: ${data.changed ?? diff.rows.length} item${(data.changed ?? diff.rows.length) === 1 ? '' : 's'} changed.`);
-      await reload();
-      loadOut();
+      await load();
     } catch (e) {
       const a = apiError(e);
       setCountErr(e?.response?.status === 409
@@ -168,10 +179,6 @@ export default function Inventory() {
       </header>
 
       {flash && <div role="status" className="banner-ok">{flash}</div>}
-      {outCount !== null && outCount > 0 && !counting && (
-        <p className="page-sub" style={{ margin: 0 }}><span className="badge badge-out" style={{ fontFamily: 'var(--font-sans)' }}>{outCount} item{outCount === 1 ? '' : 's'} out of stock</span></p>
-      )}
-
       {failure && <div role="alert" className="banner-err">{failure}</div>}
 
       <section className="card" aria-label="Items" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -179,8 +186,35 @@ export default function Inventory() {
           <label htmlFor="inv-q">Search items</label>
           <input id="inv-q" type="search" className="input" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name or SKU" autoComplete="off" />
         </div>
+        {items !== null && !counting && (
+          <>
+            <div className="stat-row" role="group" aria-label="Totals. Press one to filter the list.">
+              <button type="button" className="stat" aria-pressed={!filter.status && filter.categoryId === null} onClick={showAll}>
+                <span className="t">Total products</span><span className="v">{num(summary.total)}</span>
+              </button>
+              <button type="button" className="stat" aria-pressed={filter.status === 'low'} onClick={() => pickStatus('low')}>
+                <span className="t">Low stock</span><span className="v">{num(summary.low)}</span>
+                {summary.noLevels && summary.total > 0 && <span className="s">No reorder levels set yet</span>}
+              </button>
+              <button type="button" className="stat" aria-pressed={filter.status === 'out'} onClick={() => pickStatus('out')}>
+                <span className="t">Out of stock</span><span className="v">{num(summary.out)}</span>
+              </button>
+              <button type="button" className="stat" aria-expanded={catsShown} onClick={toggleCats}>
+                <span className="t">Categories</span><span className="v">{num(categoryTotal)}</span>
+                {chosen && <span className="s">{chosen.name}</span>}
+              </button>
+            </div>
+            {catsShown && <div className="tabs" role="group" aria-label="Category">
+              {catList.map((c) => (
+                <button key={c.id} type="button" className="pill" aria-pressed={filter.categoryId === c.id} onClick={() => pickCategory(c.id)}>{c.name}<span className="cnt">{num(c.count)}</span></button>
+              ))}
+              {!catList.length && <span className="muted">No categories yet.</span>}
+            </div>}
+            <p className="page-sub" role="status" style={{ margin: 0 }}>{shown.length < all.length ? `Showing ${num(shown.length)} of ${num(all.length)} items` : `Showing all ${num(all.length)} items`}</p>
+          </>
+        )}
         {counting ? (
-          all === null ? <p className="empty">Loading items…</p> : (
+          !fresh ? <p className="empty">Loading items…</p> : (
             <>
               <div className="banner-ok">
                 <span>Type what is on the shelf in <strong>Counted</strong>. Leave a row blank to keep it as it is. Press Enter to go to the next row.</span>
@@ -215,11 +249,11 @@ export default function Inventory() {
               </div>
             </>
           )
-        ) : items === null ? <p className="empty">Loading items…</p> : items.length === 0 ? (
-          <p className="empty">{q.trim() ? 'No items match your search.' : 'No items yet.'}</p>
+        ) : items === null ? <p className="empty">Loading items…</p> : shown.length === 0 ? (
+          <p className="empty">{!all.length ? 'No items yet.' : filter.status || chosen ? 'No items match. Press Total products to see everything.' : 'No items match your search.'}</p>
         ) : (
           <div className="table-wrap">
-            <table className="tbl tbl-cards" style={{ minWidth: 840 }}>
+            <table className="tbl tbl-cards items" style={{ minWidth: 840 }}>
               <thead>
                 <tr>
                   <th scope="col">Item</th><th scope="col" className="num">Warehouse</th><th scope="col" className="num">On trucks</th><th scope="col" className="num">Retail price</th>
@@ -227,18 +261,18 @@ export default function Inventory() {
                 </tr>
               </thead>
               <tbody>
-                {items.map((i) => {
-                  const low = i.qtyOnHand <= (i.reorderLevel || 0);
+                {shown.map((i) => {
+                  const status = stockStatus(i);
                   const cat = typeof i.category === 'string' ? i.category : i.category?.name;
                   return (
-                    <tr key={i.id}>
+                    <tr key={i.id} onClick={(e) => rowClick(e, i)}>
                       <td className="c-title">
-                        <strong style={{ fontWeight: 600 }}>{i.name}</strong>
+                        <button type="button" className="row-open" aria-haspopup="dialog">{i.name}</button>
                         <span className="sub">{cat || 'No category'}{i.sku && <> · <span className="mono">{i.sku}</span></>}</span>
                       </td>
                       <td data-label="Warehouse" className="num" style={{ whiteSpace: 'nowrap' }}>
                         {num(i.qtyOnHand)} {unitPlural(i.unit)}{' '}
-                        {low && <span className={'badge ' + (i.qtyOnHand <= 0 ? 'badge-out' : 'badge-low')} style={{ fontFamily: 'var(--font-sans)', marginLeft: 6 }}>{i.qtyOnHand <= 0 ? 'Out' : 'Low'}</span>}
+                        {status !== 'ok' && <span className={'badge ' + (status === 'out' ? 'badge-out' : 'badge-low')} style={{ fontFamily: 'var(--font-sans)', marginLeft: 6 }}>{status === 'out' ? 'Out' : 'Low'}</span>}
                       </td>
                       <td data-label="On trucks" className="num" style={{ whiteSpace: 'nowrap' }}>{num(i.onTruck)}</td>
                       <td data-label="Retail price" className="num" style={{ whiteSpace: 'nowrap' }}>{peso(i.sellingPrice)} / {i.unit}</td>
@@ -259,6 +293,7 @@ export default function Inventory() {
           </div>
         )}
       </section>
+      {card && <ItemCard key={card.id} item={card} canStock={canStock} onClose={() => setCard(null)} onStock={() => { setDialog({ item: card }); setCard(null); }} />}
       {dialog && <StockDialog item={dialog.item} onClose={() => setDialog(null)} onDone={stockSaved} />}
     </div>
   );
