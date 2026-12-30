@@ -5,7 +5,9 @@ import { useAuth } from '../context/AuthContext';
 import { can } from '../lib/roles';
 import { useModal } from './Orders';
 import ItemCard from '../components/ItemCard';
+import QtyInput from '../components/QtyInput';
 import { countDiff, filterItems, itemSummary, restockPlan, stockStatus } from '../lib/stock';
+import { joinQty, levelsOf, splitText } from '../lib/packaging';
 import { num, packLabel, peso, unitPlural } from '../lib/format';
 import '../styles/forms.css';
 import '../styles/orders.css';
@@ -13,16 +15,27 @@ import '../styles/items.css';
 
 const listOf = (d) => (Array.isArray(d) ? d : d.items || []);
 
+// "190 pcs", and for an item packed by the case "190 pcs (47 CS + 2 PC)".
+const stockText = (qty, item) => `${num(qty)} ${unitPlural(item.unit)}${item.casePcs ? ` (${splitText(qty, item)})` : ''}`;
+
+// The Packs column: priced packs, and a case or inner box that has no price of its own.
+const packLines = (i) => [
+  ...levelsOf(i).filter((l) => l.key !== 'pc' && !(i.packs || []).some((p) => p.code === l.label))
+    .map((l) => `${l.key === 'cs' ? 'Case' : 'Inner box'} ${num(l.size)} ${unitPlural(i.unit)}`),
+  ...(i.packs || []).map((p) => packLabel(p, i.unit)),
+];
+
 // One item: add stock received, or correct the count to what is on the shelf.
 function StockDialog({ item, onClose, onDone }) {
   const ref = useModal(onClose);
   const [mode, setMode] = useState('add');
-  const [text, setText] = useState('');
+  const [typed, setTyped] = useState({});
   const [fe, setFe] = useState('');
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const plan = restockPlan(mode, text, item.qtyOnHand);
-  const unit = unitPlural(item.unit);
+  const plan = restockPlan(mode, joinQty(typed, item), item.qtyOnHand);
+  const unit = item.casePcs ? '' : unitPlural(item.unit) + ' '; // packed by the case: the boxes name their own unit
+  const ask = mode === 'add' ? `How many ${unit}were received? *` : `How many ${unit}are on the shelf now? *`;
 
   async function submit(e) {
     e.preventDefault();
@@ -43,18 +56,17 @@ function StockDialog({ item, onClose, onDone }) {
     <div className="modal-back">
       <form ref={ref} className="modal" role="dialog" aria-modal="true" aria-labelledby="stk-h" onSubmit={submit} noValidate>
         <h2 id="stk-h">Stock: {item.name}</h2>
-        <p className="page-sub" style={{ margin: 0 }}>In the warehouse now: <strong className="mono">{num(item.qtyOnHand)} {unit}</strong></p>
+        <p className="page-sub" style={{ margin: 0 }}>In the warehouse now: <strong className="mono">{stockText(item.qtyOnHand, item)}</strong></p>
         <div className="tabs" role="group" aria-label="What to do">
-          <button type="button" className="pill" aria-pressed={mode === 'add'} onClick={() => { setMode('add'); setText(''); setFe(''); }}>Add stock</button>
-          <button type="button" className="pill" aria-pressed={mode === 'count'} onClick={() => { setMode('count'); setText(''); setFe(''); }}>Correct the count</button>
+          <button type="button" className="pill" aria-pressed={mode === 'add'} onClick={() => { setMode('add'); setTyped({}); setFe(''); }}>Add stock</button>
+          <button type="button" className="pill" aria-pressed={mode === 'count'} onClick={() => { setMode('count'); setTyped({}); setFe(''); }}>Correct the count</button>
         </div>
         <div className="field">
-          <label htmlFor="stk-qty">{mode === 'add' ? `How many ${unit} were received? *` : `How many ${unit} are on the shelf now? *`}</label>
-          <input id="stk-qty" data-autofocus className={'input mono' + (fe ? ' invalid' : '')} inputMode="numeric" autoComplete="off" value={text}
-            onChange={(e) => { setText(e.target.value); setFe(''); }} aria-invalid={!!fe} aria-describedby="stk-qty-h" />
+          <label htmlFor="stk-qty">{ask}</label>
+          <QtyInput id="stk-qty" autoFocus item={item} value={typed} onChange={(v) => { setTyped(v); setFe(''); }} label={ask.replace(/ \*$/, '')} invalid={!!fe} describedBy="stk-qty-h" />
           <span id="stk-qty-h" className={fe ? 'err' : 'sub-note'} role={fe ? 'alert' : undefined}>
             {fe || (plan.error || plan.noChange ? (mode === 'add' ? 'Adds to what is there now.' : 'Replaces the quantity with what you counted.')
-              : `After saving: ${num(plan.after)} ${unit}${mode === 'count' ? ` (${plan.qty > 0 ? '+' : ''}${num(plan.qty)})` : ''}`)}
+              : `After saving: ${stockText(plan.after, item)}${mode === 'count' ? `, ${plan.qty > 0 ? '+' : ''}${num(plan.qty)}` : ''}`)}
           </span>
         </div>
         {err && <div role="alert" className="banner-err">{err}</div>}
@@ -82,13 +94,12 @@ export default function Inventory() {
   const [card, setCard] = useState(null);
   const [dialog, setDialog] = useState(null);
   const [flash, setFlash] = useState('');
-  // Bulk count mode: typed counts keyed by item id. It starts from freshly loaded quantities.
+  // Bulk count mode: typed counts ({ cs, ib, pc }) keyed by item id. It starts from freshly loaded quantities.
   const [counting, setCounting] = useState(false);
   const [fresh, setFresh] = useState(false);
   const [typed, setTyped] = useState({});
   const [saving, setSaving] = useState(false);
   const [countErr, setCountErr] = useState('');
-  const inputs = useRef({});
 
   // Resolves to true when the list on screen is up to date.
   const load = useCallback(() => {
@@ -105,7 +116,7 @@ export default function Inventory() {
   function stockSaved(item) {
     setItems((list) => (list || []).map((x) => (x.id === item.id ? { ...x, ...item } : x)));
     setDialog(null);
-    setFlash(`${item.name}: now ${num(item.qtyOnHand)} ${unitPlural(item.unit)} in the warehouse.`);
+    setFlash(`${item.name}: now ${stockText(item.qtyOnHand, item)} in the warehouse.`);
   }
 
   function startCount() {
@@ -139,7 +150,8 @@ export default function Inventory() {
     setCard(item);
   }
 
-  const diff = useMemo(() => countDiff(all, typed), [all, typed]);
+  const counted = useMemo(() => Object.fromEntries(all.filter((i) => typed[i.id]).map((i) => [i.id, joinQty(typed[i.id], i)])), [all, typed]);
+  const diff = useMemo(() => countDiff(all, counted), [all, counted]);
 
   async function saveCounts() {
     if (diff.bad.length) { setCountErr('Some counts are not whole numbers. Fix the rows marked in red.'); return; }
@@ -158,12 +170,12 @@ export default function Inventory() {
     } finally { setSaving(false); }
   }
 
-  const focusNext = (idx) => (e) => {
+  function focusNext(e) {
     if (e.key !== 'Enter') return;
     e.preventDefault();
-    const next = shown[idx + 1];
-    if (next) inputs.current[next.id]?.focus();
-  };
+    const boxes = [...e.currentTarget.closest('table').querySelectorAll('input')];
+    boxes[boxes.indexOf(e.currentTarget) + 1]?.focus();
+  }
 
   return (
     <div className="page-col">
@@ -173,6 +185,7 @@ export default function Inventory() {
           <h1 className="page-title">Items</h1>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {!counting && <Link to="/items/summary" className="btn btn-secondary">Inventory Summary</Link>}
           {canStock && !counting && <button type="button" className="btn btn-secondary" onClick={startCount}>Count stock</button>}
           {!counting && <Link to="/items/new" className="btn btn-primary">Add item</Link>}
         </div>
@@ -217,7 +230,7 @@ export default function Inventory() {
           !fresh ? <p className="empty">Loading items…</p> : (
             <>
               <div className="banner-ok">
-                <span>Type what is on the shelf in <strong>Counted</strong>. Leave a row blank to keep it as it is. Press Enter to go to the next row.</span>
+                <span>Type what is on the shelf in <strong>Counted</strong>. Leave a row blank to keep it as it is. Press Enter to go to the next box.</span>
                 <span className="mono">{diff.rows.length} changed</span>
               </div>
               {countErr && <div role="alert" className="banner-err">{countErr}</div>}
@@ -225,16 +238,15 @@ export default function Inventory() {
                 <table className="tbl tbl-cards" style={{ minWidth: 560 }}>
                   <thead><tr><th scope="col">Item</th><th scope="col" className="num">In system</th><th scope="col" className="num">Counted</th></tr></thead>
                   <tbody>
-                    {shown.map((i, idx) => {
+                    {shown.map((i) => {
                       const bad = diff.bad.includes(i.id);
                       return (
                         <tr key={i.id}>
                           <td className="c-title"><strong style={{ fontWeight: 600 }}>{i.name}</strong>{i.sku && <span className="sub mono">{i.sku}</span>}</td>
-                          <td data-label="In system" className="num" style={{ whiteSpace: 'nowrap' }}>{num(i.qtyOnHand)} {unitPlural(i.unit)}</td>
-                          <td data-label="Counted" className="num">
-                            <input ref={(el) => { inputs.current[i.id] = el; }} className={'input mono' + (bad ? ' invalid' : '')} style={{ maxWidth: 110, textAlign: 'right' }}
-                              inputMode="numeric" autoComplete="off" aria-label={`Counted ${i.name}`} aria-invalid={bad}
-                              value={typed[i.id] ?? ''} onChange={(e) => setTyped((t) => ({ ...t, [i.id]: e.target.value }))} onKeyDown={focusNext(idx)} />
+                          <td data-label="In system" className="num" style={{ whiteSpace: 'nowrap' }}>{num(i.qtyOnHand)} {unitPlural(i.unit)}{i.casePcs && <span className="sub">{splitText(i.qtyOnHand, i)}</span>}</td>
+                          <td data-label="Counted" className="num c-wide">
+                            <QtyInput item={i} value={typed[i.id]} onChange={(v) => setTyped((t) => ({ ...t, [i.id]: v }))} label={`Counted ${i.name}`} invalid={bad} onKeyDown={focusNext} />
+                            {i.casePcs && counted[i.id] > 0 && <span className="sub">= {num(counted[i.id])} {unitPlural(i.unit)}</span>}
                           </td>
                         </tr>
                       );
@@ -277,9 +289,8 @@ export default function Inventory() {
                       <td data-label="On trucks" className="num" style={{ whiteSpace: 'nowrap' }}>{num(i.onTruck)}</td>
                       <td data-label="Retail price" className="num" style={{ whiteSpace: 'nowrap' }}>{peso(i.sellingPrice)} / {i.unit}</td>
                       <td data-label="Packs" className="c-wide">
-                        {i.packs?.length
-                          ? i.packs.map((p) => <span key={p.id ?? p.packTypeId} className="mono" style={{ display: 'block', fontSize: 13, whiteSpace: 'nowrap' }}>{packLabel(p, i.unit)}</span>)
-                          : <span className="muted">—</span>}
+                        {packLines(i).map((t) => <span key={t} className="mono" style={{ display: 'block', fontSize: 13, whiteSpace: 'nowrap' }}>{t}</span>)}
+                        {!packLines(i).length && <span className="muted">—</span>}
                       </td>
                       <td className="c-actions" style={{ textAlign: 'right' }}>
                         {canStock && <button type="button" className="btn btn-secondary btn-sm" style={{ marginRight: 6 }} aria-label={`Stock for ${i.name}`} onClick={() => setDialog({ item: i })}>Stock</button>}

@@ -350,15 +350,15 @@ function PackTypes() {
                     </>
                   )}
                   <td>
-                    <button type="button" className={'btn btn-sm ' + (t.active ? 'btn-secondary' : 'btn-ghost')} style={t.active ? undefined : { border: '1px solid var(--input-border)' }} aria-pressed={!!t.active} aria-label={`${t.name} is ${t.active ? 'active' : 'inactive'}`} onClick={() => run(() => api.put('/pack-types/' + t.id, { active: !t.active }))}>
+                    {t.code ? <span className="muted">Built in</span> : <button type="button" className={'btn btn-sm ' + (t.active ? 'btn-secondary' : 'btn-ghost')} style={t.active ? undefined : { border: '1px solid var(--input-border)' }} aria-pressed={!!t.active} aria-label={`${t.name} is ${t.active ? 'active' : 'inactive'}`} onClick={() => run(() => api.put('/pack-types/' + t.id, { active: !t.active }))}>
                       {t.active ? 'Active' : 'Inactive'}
-                    </button>
+                    </button>}
                   </td>
                   <td>
                     {editing !== t.id && (
                       <div className="row-actions" style={{ justifyContent: 'flex-end' }}>
                         <button type="button" className="btn btn-secondary btn-sm" onClick={() => { setEditing(t.id); setEd({ name: t.name, size: t.defaultSize ?? '' }); }}>Edit</button>
-                        <button type="button" className="btn btn-ghost btn-sm" style={{ color: 'var(--danger)' }} onClick={() => del(t)}>Delete</button>
+                        {!t.code && <button type="button" className="btn btn-ghost btn-sm" style={{ color: 'var(--danger)' }} onClick={() => del(t)}>Delete</button>}
                       </div>
                     )}
                   </td>

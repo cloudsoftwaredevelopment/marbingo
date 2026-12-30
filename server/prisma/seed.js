@@ -37,13 +37,14 @@ const ITEMS = [
   ['Mung beans, 500 g', 'Rice & grains', 'pack', 60, 18, 160]
 ];
 
-const PACK_TYPES = [['Dozen', 12], ['Box', null], ['Crate', null], ['Case', null], ['Sack', null]];
+const PACK_TYPES = [['Dozen', 12], ['Box', null], ['Crate', null], ['Case', null, 'CS'], ['Sack', null], ['Inner box', null, 'IB']];
 
 // Item index → [pack type, size in base units, discount vs retail per unit]. Mung beans (11) has none.
+// Case and Inner box also set the item's packaging.
 const PACKS = {
-  0: [['Sack', 50, 0.07]], 1: [['Sack', 50, 0.06]], 2: [['Case', 12, 0.06]], 3: [['Case', 100, 0.09]],
+  0: [['Sack', 50, 0.07]], 1: [['Sack', 50, 0.06]], 2: [['Case', 12, 0.06]], 3: [['Case', 100, 0.09], ['Inner box', 20, 0.05]],
   4: [['Box', 72, 0.08], ['Dozen', 12, 0.04]], 5: [['Case', 24, 0.07]], 6: [['Sack', 25, 0.1]],
-  7: [['Case', 48, 0.05]], 8: [['Case', 48, 0.06]], 9: [['Case', 12, 0.05]], 10: [['Sack', 25, 0.08]]
+  7: [['Case', 48, 0.05], ['Inner box', 12, 0.02]], 8: [['Case', 48, 0.06]], 9: [['Case', 12, 0.05]], 10: [['Sack', 25, 0.08]]
 };
 
 // Breakdown parts for a pack-priced line; counts lines that actually bought at least one pack.
@@ -239,8 +240,8 @@ async function main() {
 
   const packTypeIds = {};
   for (let i = 0; i < PACK_TYPES.length; i++) {
-    const [name, defaultSize] = PACK_TYPES[i];
-    packTypeIds[name] = (await prisma.packType.create({ data: { name, defaultSize, sort: i + 1 } })).id;
+    const [name, defaultSize, code = null] = PACK_TYPES[i];
+    packTypeIds[name] = (await prisma.packType.create({ data: { name, defaultSize, code, sort: i + 1 } })).id;
   }
 
   const cats = {};
@@ -251,6 +252,7 @@ async function main() {
   for (let i = 0; i < ITEMS.length; i++) {
     const [name, cat, unit, price, base, stock] = ITEMS[i];
     const price100 = price * 100;
+    const sizeOf = (type) => (PACKS[i] || []).find((p) => p[0] === type)?.[1] ?? null;
     const row = await prisma.item.create({
       data: {
         name, unit,
@@ -261,6 +263,8 @@ async function main() {
         reorderLevel: base * 2,
         costPrice: Math.round(price100 * 0.8),
         sellingPrice: price100,
+        casePcs: sizeOf('Case'),
+        innerPcs: sizeOf('Inner box'),
         createdById: users.INVENTORY.id,
         createdAt: histStart
       }

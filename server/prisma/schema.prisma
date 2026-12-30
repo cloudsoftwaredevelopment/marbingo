@@ -146,6 +146,9 @@ model Item {
   reorderLevel  Int                 @default(0) @map("reorder_level")
   costPrice     Int?                @map("cost_price")
   sellingPrice  Int                 @map("selling_price")
+  /// Packaging, in base units (pieces). Null = no such level. A case holds whole inner boxes (lib/packaging.js).
+  casePcs       Int?                @map("case_pcs")
+  innerPcs      Int?                @map("inner_pcs")
   imageUrl      String?             @map("image_url")
   createdById   Int?                @map("created_by")
   createdBy     User?               @relation(fields: [createdById], references: [id])
@@ -615,6 +618,8 @@ model Unit {
 model PackType {
   id          Int        @id @default(autoincrement())
   name        String     @unique
+  /// Built-in types only: CS = case, IB = inner box. Their item_packs rows follow the item's packaging.
+  code        String?    @unique
   defaultSize Int?       @map("default_size")
   sort        Int        @default(0)
   active      Boolean    @default(true)

@@ -104,6 +104,7 @@ form.card { margin: 0; display: flex; flex-direction: column; gap: 18px; }
 .pack-hint.warn { color: var(--warn); font-family: var(--font-sans); font-weight: 600; }
 .unit-suffix { position: relative; display: block; }
 .unit-suffix .input { padding-right: 44px; }
+.unit-suffix.wide .input { padding-right: 64px; }
 .unit-suffix > span { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); font-size: 13px; color: var(--muted); pointer-events: none; }
 .input[readonly] { background: var(--ground); color: var(--muted); }
 .preview .packs { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; border-top: 1px solid var(--line-soft); }

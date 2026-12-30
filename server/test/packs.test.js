@@ -58,7 +58,7 @@ test('repriceLine legacy line is one loose part at unit price', () => {
 test('shapeItem flattens packs with their type name', () => {
   const s = shapeItem({ id: 1, packs: [{ id: 3, packTypeId: 5, size: 50, price: 9, packType: { name: 'Sack' } }] });
   assert.equal(s.id, 1);
-  assert.deepEqual(s.packs, [{ id: 3, packTypeId: 5, name: 'Sack', size: 50, price: 9 }]);
+  assert.deepEqual(s.packs, [{ id: 3, packTypeId: 5, name: 'Sack', code: null, size: 50, price: 9 }]);
 });
 
 test('validatePacks keeps a since-deactivated type already on the item, but rejects it as new', () => {

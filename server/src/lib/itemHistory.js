@@ -4,7 +4,7 @@ const { bucketIndex } = require('./periods');
 
 const HISTORY_PAGE = 30;
 
-const PLAIN = ['name', 'description', 'sku', 'unit', 'reorderLevel', 'costPrice', 'sellingPrice'];
+const PLAIN = ['name', 'description', 'sku', 'unit', 'reorderLevel', 'costPrice', 'sellingPrice', 'casePcs', 'innerPcs'];
 const packList = (item) => (item.packs || []).map((p) => ({ name: p.packType ? p.packType.name : p.name, size: p.size, price: p.price }));
 
 // Items as loaded with their category and packs, before and after a save → [{ field, from, to }], changed fields only.

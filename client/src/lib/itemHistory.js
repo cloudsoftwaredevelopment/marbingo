@@ -16,13 +16,14 @@ export const signed = (n) => (n > 0 ? '+' : n < 0 ? '−' : '') + num(Math.abs(n
 const FIELD = {
   name: 'Name', description: 'Description', category: 'Category', sku: 'SKU', unit: 'Unit', reorderLevel: 'Reorder level',
   costPrice: 'Cost price', sellingPrice: 'Retail price', packs: 'Packs',
+  casePcs: 'Pieces per case', innerPcs: 'Pieces per inner box',
 };
 const packs = (list) => (list || []).map((p) => `${p.name} of ${num(p.size)} ${peso(p.price)}`).join(', ');
 function show(field, v) {
   if (field === 'packs') return packs(v) || 'none';
   if (v === null || v === undefined || v === '') return 'none';
   if (field === 'costPrice' || field === 'sellingPrice') return peso(v);
-  if (field === 'reorderLevel') return num(v);
+  if (field === 'reorderLevel' || field === 'casePcs' || field === 'innerPcs') return num(v);
   if (field === 'unit') return unitPlural(v);
   return String(v);
 }
