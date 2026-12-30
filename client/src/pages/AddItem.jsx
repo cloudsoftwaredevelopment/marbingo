@@ -3,14 +3,28 @@ import { Link, useParams } from 'react-router-dom';
 import api, { apiError } from '../lib/api';
 import { unitPlural } from '../lib/format';
 import { useUnits } from '../lib/units';
+import { BLANK_PACKAGING, formSizes, joinQty, packagingForm, packagingPayload, splitText } from '../lib/packaging';
 import BarcodeLabelDialog from '../components/BarcodeLabelDialog';
+import QtyInput from '../components/QtyInput';
 import '../styles/forms.css';
+import '../styles/items.css';
 
-const BLANK = { name: '', desc: '', cat: '', sku: '', unit: 'pc', qty: '', reorder: '', cost: '', price: '' };
+const BLANK = { name: '', desc: '', cat: '', sku: '', unit: 'pc', qty: {}, reorder: '', cost: '', price: '', ...BLANK_PACKAGING }; // qty: { cs, ib, pc } as typed
 let rowSeq = 0;
 const blankPack = () => ({ key: ++rowSeq, packTypeId: '', size: '', price: '' });
 const pesoStr = (c) => (c == null ? '' : (c / 100).toFixed(2));
+const KINDS = [['pc', 'Piece only'], ['cs', 'Case of pieces'], ['ib', 'Case with inner boxes']];
 const peso2 = (n) => '₱' + Number(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+// What a pack costs per unit, and whether it beats buying loose. retail in pesos, null when not typed yet.
+function PackHint({ size, price, retail, unit }) {
+  if (!(size >= 2 && price > 0)) return null;
+  const per = price / size;
+  if (!(retail > 0)) return <span className="pack-hint">{peso2(per)} per {unit}</span>;
+  return per < retail
+    ? <span className="pack-hint">{peso2(per)} per {unit} · saves {Math.round((1 - per / retail) * 100)}% vs retail</span>
+    : <span className="pack-hint warn">Not cheaper than buying loose</span>;
+}
 
 export default function AddItem() {
   const { id } = useParams();
@@ -21,6 +35,7 @@ export default function AddItem() {
   const [types, setTypes] = useState([]);
   const [loadErr, setLoadErr] = useState('');
   const [loaded, setLoaded] = useState(!editing);
+  const [onHand, setOnHand] = useState(0); // editing: stock in pieces, read-only here
   const [existingUrl, setExistingUrl] = useState('');
   const [warnings, setWarnings] = useState([]);
   const [file, setFile] = useState(null);
@@ -41,17 +56,18 @@ export default function AddItem() {
 
   useEffect(() => {
     api.get('/categories').then((r) => setCats(r.data)).catch(() => {});
-    api.get('/pack-types').then((r) => setTypes(Array.isArray(r.data) ? r.data : r.data.packTypes || [])).catch(() => {});
+    api.get('/pack-types').then((r) => setTypes(r.data.filter((t) => !t.code))).catch(() => {});
     return () => { if (urlRef.current) URL.revokeObjectURL(urlRef.current); };
   }, []);
 
   const fill = (it) => {
     setF({
       name: it.name || '', desc: it.description || '', cat: it.categoryId ? String(it.categoryId) : '', sku: it.sku || '',
-      unit: it.unit || 'pc', qty: String(it.qtyOnHand ?? ''), reorder: it.reorderLevel ? String(it.reorderLevel) : '',
-      cost: pesoStr(it.costPrice), price: pesoStr(it.sellingPrice)
+      unit: it.unit || 'pc', qty: {}, reorder: it.reorderLevel ? String(it.reorderLevel) : '',
+      cost: pesoStr(it.costPrice), price: pesoStr(it.sellingPrice), ...packagingForm(it)
     });
-    setPacks((it.packs || []).map((p) => ({ key: ++rowSeq, packTypeId: String(p.packTypeId), size: String(p.size), price: pesoStr(p.price), name: p.name })));
+    setOnHand(it.qtyOnHand);
+    setPacks((it.packs || []).filter((p) => !p.code).map((p) => ({ key: ++rowSeq, packTypeId: String(p.packTypeId), size: String(p.size), price: pesoStr(p.price), name: p.name })));
     setExistingUrl(it.imageUrl || '');
     setSavedSku(it.sku || '');
   };
@@ -101,14 +117,19 @@ export default function AddItem() {
 
   const fe = srvErr.fields || {};
   const nameErr = (tried && f.name.trim() === '') ? 'Enter the item name.' : fe.name;
-  const qtyErr = (!editing && tried && f.qty === '') ? 'Enter how many are in stock.' : fe.qty;
+  // The item as it is being packed in the form; quantities are typed per level and saved in pieces.
+  const packed = { unit: f.unit, ...formSizes(f) };
+  const packing = packagingPayload(f);
+  const qty = editing ? onHand : joinQty(f.qty, packed);
+  const qtyErr = (!editing && tried && qty === '') ? 'Enter how many are in stock.' : (!editing && qty === null) ? 'Enter whole numbers, 0 or more.' : fe.qty;
+  const packagingErr = (k) => (tried && packing.errors[k]) || fe[k];
   const priceErr = (tried && f.price === '') ? 'Enter the selling price.' : fe.price;
 
   async function save(again) {
     setSaved(''); setWarnings([]);
     setSrvErr({ message: '', fields: {} });
     setTried(true);
-    if (f.name.trim() === '' || (!editing && f.qty === '') || f.price === '') return;
+    if (f.name.trim() === '' || qty === '' || qty === null || f.price === '' || Object.keys(packing.errors).length) return;
     setSaving(true);
     const fd = new FormData();
     fd.append('name', f.name.trim());
@@ -116,7 +137,7 @@ export default function AddItem() {
     if (f.cat) fd.append('categoryId', f.cat);
     if (f.sku.trim()) fd.append('sku', f.sku.trim());
     fd.append('unit', f.unit);
-    if (!editing) fd.append('qty', f.qty);
+    if (!editing) fd.append('qty', qty);
     if (f.reorder !== '') fd.append('reorder', f.reorder);
     if (f.cost !== '') fd.append('cost', f.cost);
     fd.append('price', f.price);
@@ -128,11 +149,12 @@ export default function AddItem() {
       payload.push({ packTypeId: Number(r.packTypeId) || null, size: r.size === '' ? null : Number(r.size), price: r.price });
     });
     fd.append('packs', JSON.stringify(payload));
+    fd.append('packaging', JSON.stringify(packing.payload));
     if (file) fd.append('photo', file);
     try {
       const { data } = editing ? await api.put('/items/' + id, fd) : await api.post('/items', fd);
       setWarnings(data?.warnings || []);
-      setSaved(editing ? 'Changes saved.' : `“${f.name.trim()}” was added to inventory with ${f.qty} ${unitPlural(f.unit)} in stock.`);
+      setSaved(editing ? 'Changes saved.' : `“${f.name.trim()}” was added to inventory with ${qty} ${unitPlural(f.unit)} in stock.`);
       setTried(false);
       setSavedSku(again ? '' : f.sku.trim());
       if (editing && data?.item) { fill(data.item); clearPhoto(); }
@@ -152,7 +174,7 @@ export default function AddItem() {
     }
   }
 
-  const q = f.qty === '' ? null : Number(f.qty);
+  const q = qty === '' ? null : qty;
   const r = f.reorder === '' ? 0 : Number(f.reorder);
   const [badgeCls, badgeTxt] = q === null ? ['badge-none', 'Stock not set'] : q <= 0 ? ['badge-out', 'Out of stock'] : q <= r ? ['badge-low', 'Low stock'] : ['badge-in', 'In stock'];
   let margin = '—';
@@ -160,6 +182,7 @@ export default function AddItem() {
     const p = Number(f.price), m = p - Number(f.cost);
     margin = peso2(m) + ' · ' + (p > 0 ? Math.round((m / p) * 100) : 0) + '%';
   }
+  const split = q !== null && packed.casePcs ? splitText(q, packed) : '';
   const packErr = (i) => (fe.packErrors || []).find((e) => e.index === i)?.message;
   const generalPackErr = (fe.packErrors || []).find((e) => e.index === -1)?.message || (!(fe.packErrors || []).length && fe.packs) || '';
   const retailC = f.price !== '' ? Number(f.price) : null;
@@ -168,8 +191,34 @@ export default function AddItem() {
   const unitOptions = units.filter((u) => u.active || u.id === f.unit);
   if (!unitOptions.some((u) => u.id === f.unit)) unitOptions.push({ id: f.unit, label: f.unit, active: true });
   const typeName = (r) => types.find((t) => String(t.id) === r.packTypeId)?.name || r.name || '';
-  const previewPacks = packs.filter((r) => r.packTypeId !== '' && Number(r.size) >= 2 && Number(r.price) > 0);
+  const previewPacks = [
+    { key: 'cs', name: 'Case', size: packed.casePcs, price: f.casePrice }, { key: 'ib', name: 'Inner box', size: packed.innerPcs, price: f.kind === 'ib' ? f.innerPrice : '' },
+    ...packs.filter((r) => r.packTypeId !== ''),
+  ].filter((r) => Number(r.size) >= 2 && Number(r.price) > 0);
   const catName = cats.find((c) => String(c.id) === String(f.cat))?.name;
+
+  // Packaging fields: a size (pieces, or inner boxes) and the optional price of that level.
+  const level = (k, label, suffix = unitLbl, other) => {
+    const e = packagingErr(k) || other;
+    return (
+      <div className="field">
+        <label htmlFor={'pg-' + k}>{label}</label>
+        <span className="unit-suffix wide">
+          <input id={'pg-' + k} inputMode="numeric" autoComplete="off" className={'input mono' + (e ? ' invalid' : '')} value={f[k]} onChange={set(k)} placeholder="12" aria-invalid={!!e} />
+          <span aria-hidden="true">{suffix}</span>
+        </span>
+        {e && <span className="err" role="alert">{e}</span>}
+      </div>
+    );
+  };
+  const levelPrice = (k, label, size) => (
+    <div className="field">
+      <label htmlFor={'pg-' + k}>{label}</label>
+      <input id={'pg-' + k} type="number" min="0" step="0.01" inputMode="decimal" className={'input mono' + (fe[k] ? ' invalid' : '')} value={f[k]} onChange={set(k)} placeholder="0.00" aria-invalid={!!fe[k]} />
+      <PackHint size={size} price={Number(f[k])} retail={retailC} unit={f.unit} />
+      {fe[k] && <span className="err" role="alert">{fe[k]}</span>}
+    </div>
+  );
 
   async function generateBarcode() {
     setGenBusy(true);
@@ -252,11 +301,41 @@ export default function AddItem() {
           </fieldset>
 
           <fieldset className="card">
+            <legend>Packaging</legend>
+            <p className="page-sub" style={{ margin: 0 }}>How is this item packed? A case is also called a box. An inner box is a smaller box inside the case.</p>
+            <div className="tabs" role="group" aria-label="How the item is packed">
+              {KINDS.map(([k, label]) => <button key={k} type="button" className="pill" aria-pressed={f.kind === k} onClick={() => setF((p) => ({ ...p, kind: k }))}>{label}</button>)}
+            </div>
+            {fe.packaging && <span className="err" role="alert">{fe.packaging}</span>}
+            {f.kind !== 'pc' && (
+              <>
+                <div className="grid-fit" style={{ '--min': '200px', alignItems: 'start' }}>
+                  {f.kind === 'cs' ? level('casePcs', 'Pieces per case *') : (
+                    <>
+                      {level('inners', 'Inner boxes per case *', 'boxes', fe.casePcs)}
+                      {level('innerPcs', 'Pieces per inner box *')}
+                    </>
+                  )}
+                </div>
+                {f.kind === 'ib' && packed.casePcs && <p className="page-sub mono" role="status" style={{ margin: 0 }}>1 case = {Number(f.inners)} × {packed.innerPcs} = {packed.casePcs} {unitLbl}</p>}
+                <div className="grid-fit" style={{ '--min': '200px', alignItems: 'start' }}>
+                  {levelPrice('casePrice', 'Price per case (₱)', packed.casePcs)}
+                  {f.kind === 'ib' && levelPrice('innerPrice', 'Price per inner box (₱)', packed.innerPcs)}
+                </div>
+                <span className="hint">Prices are optional. With a price, anyone who buys a full case or inner box pays it automatically, on the web and on the tablets.</span>
+              </>
+            )}
+          </fieldset>
+
+          <fieldset className="card">
             <legend>Stock &amp; pricing</legend>
             <div className="grid-fit" style={{ '--min': '160px' }}>
               <div className="field">
                 <label htmlFor="qty">Quantity in stock{editing ? '' : ' *'}</label>
-                <input id="qty" ref={qtyRef} type="number" min="0" step="1" inputMode="numeric" className={'input mono' + (qtyErr ? ' invalid' : '')} value={f.qty} onChange={set('qty')} placeholder="0" aria-invalid={!!qtyErr} readOnly={editing} aria-describedby={editing ? 'qty-hint' : undefined} />
+                {editing
+                  ? <input id="qty" className="input mono" value={onHand} readOnly aria-describedby="qty-hint" />
+                  : <QtyInput id="qty" firstRef={qtyRef} item={packed} value={f.qty} onChange={(v) => { setF((p) => ({ ...p, qty: v })); setSrvErr((p) => ({ ...p, fields: { ...p.fields, qty: undefined } })); }} label="Quantity in stock" invalid={!!qtyErr} />}
+                {split && <span className="hint mono" role="status">{editing ? split : `= ${q} ${unitLbl}`}</span>}
                 {editing && <span id="qty-hint" className="hint">Change stock with the Stock button on the Items page</span>}
                 {qtyErr && <span className="err">{qtyErr}</span>}
               </div>
@@ -291,16 +370,12 @@ export default function AddItem() {
             </div>
           </fieldset>
 
-          <fieldset className="card">
+          {(types.length > 0 || packs.length > 0) && <fieldset className="card">
             <legend>Pack prices</legend>
-            <p className="page-sub" style={{ margin: 0 }}>Optional. Sell bundles at a lower price; the shop picks the cheapest mix of packs and loose {unitLbl} automatically.</p>
+            <p className="page-sub" style={{ margin: 0 }}>Optional, for other bundles such as a dozen or a sack. The shop picks the cheapest mix of packs and loose {unitLbl} automatically.</p>
             {generalPackErr && <span className="err" role="alert">{generalPackErr}</span>}
             <div className="pack-rows">
               {packs.map((r, i) => {
-                const size = Number(r.size), price = Number(r.price);
-                const ok = size >= 2 && price > 0;
-                const per = ok ? price / size : null;
-                const cheaper = per !== null && retailC !== null && retailC > 0 && per < retailC;
                 const e = packErr(i);
                 const nm = typeName(r) || 'pack';
                 return (
@@ -326,10 +401,7 @@ export default function AddItem() {
                     </div>
                     <button type="button" className="btn btn-ghost btn-sm rm" style={{ color: 'var(--danger)' }} onClick={() => setPacks((p) => p.filter((x) => x.key !== r.key))} aria-label={`Remove pack ${i + 1}${r.packTypeId ? ' (' + nm + ')' : ''}`}>Remove</button>
                     <div className="pack-note" aria-live="polite">
-                      {ok && retailC !== null && retailC > 0 && (cheaper
-                        ? <span className="pack-hint">{peso2(per)} per {f.unit} · saves {Math.round((1 - per / retailC) * 100)}% vs retail</span>
-                        : <span className="pack-hint warn">Not cheaper than buying loose</span>)}
-                      {ok && (retailC === null || retailC <= 0) && <span className="pack-hint">{peso2(per)} per {f.unit}</span>}
+                      <PackHint size={Number(r.size)} price={Number(r.price)} retail={retailC} unit={f.unit} />
                       {e && <span className="err" role="alert" style={{ display: 'block' }}>{e}</span>}
                     </div>
                   </div>
@@ -337,7 +409,7 @@ export default function AddItem() {
               })}
             </div>
             <div><button type="button" className="btn btn-secondary" onClick={() => setPacks((p) => [...p, blankPack()])}>Add pack</button></div>
-          </fieldset>
+          </fieldset>}
 
           <fieldset className="card" style={{ gap: 14 }}>
             <legend>Photo</legend>
@@ -387,7 +459,7 @@ export default function AddItem() {
                   {previewPacks.map((r) => <span key={r.key}>{typeName(r) || 'Pack'} ({Number(r.size)} {unitLbl}) {peso2(r.price)}</span>)}
                 </div>
               )}
-              <span className="stock">{(q === null ? '—' : q) + ' ' + unitPlural(f.unit) + ' on hand' + (f.sku ? ' · ' + f.sku : '')}</span>
+              <span className="stock">{(q === null ? '—' : q) + ' ' + unitPlural(f.unit) + (split ? ` (${split})` : '') + ' on hand' + (f.sku ? ' · ' + f.sku : '')}</span>
             </div>
           </div>
         </aside>
