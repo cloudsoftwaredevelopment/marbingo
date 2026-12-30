@@ -7,6 +7,9 @@ router.param('id', idParam('Pack type not found.'));
 router.use(authenticate);
 const manager = requireRole('MANAGER');
 
+// Case and inner box (code CS / IB) belong to every item's packaging, so they can only be renamed.
+const builtIn = (t) => `${t.name} is part of every item's packaging. You can rename it, but not remove it.`;
+
 const shape = (t) => {
   const { _count, ...rest } = t;
   return _count ? { ...rest, itemCount: _count.itemPacks } : rest;
@@ -62,9 +65,11 @@ router.post('/', manager, wrap(async (req, res) => {
 
 router.put('/:id', manager, wrap(async (req, res) => {
   const id = req.id;
-  if (!(await prisma.packType.findUnique({ where: { id } }))) return fail(res, 404, 'Pack type not found.');
+  const current = await prisma.packType.findUnique({ where: { id } });
+  if (!current) return fail(res, 404, 'Pack type not found.');
   const { fields, data } = parse(req.body || {}, true);
   if (Object.keys(fields).length) return fail(res, 400, 'Check the highlighted fields.', fields);
+  if (current.code && data.active === false) return fail(res, 409, builtIn(current));
   if (data.name && (await nameTaken(res, data.name, id))) return;
   const type = await prisma.packType.update({ where: { id }, data });
   // The pack name is embedded in synced item packs, so a rename/deactivation must re-sync those items.
@@ -74,7 +79,9 @@ router.put('/:id', manager, wrap(async (req, res) => {
 
 router.delete('/:id', manager, wrap(async (req, res) => {
   const id = req.id;
-  if (!(await prisma.packType.findUnique({ where: { id } }))) return fail(res, 404, 'Pack type not found.');
+  const current = await prisma.packType.findUnique({ where: { id } });
+  if (!current) return fail(res, 404, 'Pack type not found.');
+  if (current.code) return fail(res, 409, builtIn(current));
   const n = await prisma.itemPack.count({ where: { packTypeId: id } });
   if (n) return fail(res, 409, `In use by ${n} item${n === 1 ? '' : 's'} — deactivate it instead.`);
   await prisma.packType.delete({ where: { id } });

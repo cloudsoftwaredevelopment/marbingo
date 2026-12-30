@@ -1,7 +1,7 @@
 // Pure pack helpers (docs/pricing.md): validation, snapshots, re-pricing, report aggregation, item shaping.
 const { priceQty } = require('./pricing');
 
-const packInclude = { packs: { include: { packType: { select: { name: true } } }, orderBy: [{ size: 'desc' }, { id: 'asc' }] } };
+const packInclude = { packs: { include: { packType: { select: { name: true, code: true } } }, orderBy: [{ size: 'desc' }, { id: 'asc' }] } };
 
 // Prisma item_packs rows (with packType) or already-flat packs → [{ packTypeId, name, size, price }].
 const toPricingPacks = (packs) => (packs || []).map((p) => ({
@@ -13,7 +13,7 @@ const snapshotOf = (retail, packs) => ({ retail, packs: toPricingPacks(packs) })
 // Item as sent to clients: packs flattened.
 function shapeItem(item) {
   const { packs, ...rest } = item;
-  return { ...rest, packs: (packs || []).map((p) => ({ id: p.id, packTypeId: p.packTypeId, name: p.packType ? p.packType.name : p.name, size: p.size, price: p.price })) };
+  return { ...rest, packs: (packs || []).map((p) => ({ id: p.id, packTypeId: p.packTypeId, name: p.packType ? p.packType.name : p.name, code: (p.packType ? p.packType.code : p.code) ?? null, size: p.size, price: p.price })) };
 }
 
 // A line priced for `qty` at the current retail + packs: the order/sale line columns.

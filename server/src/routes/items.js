@@ -4,6 +4,7 @@ const { authenticate, requireRole } = require('../middleware/auth');
 const { fail, wrap, toCentavos, idParam } = require('../lib/http');
 const { imageUpload, saveImage } = require('../lib/upload');
 const { packInclude, shapeItem, validatePacks } = require('../lib/packs');
+const { parsePackaging, packagingPacks } = require('../lib/packaging');
 const { nextInternalEan } = require('../lib/barcode');
 const { validateStockCount } = require('../lib/stockBlock');
 const { trendBuckets } = require('../lib/periods');
@@ -66,24 +67,49 @@ async function checkUnit(data, fields, current) {
   if (!u || !u.active) fields.unit = 'Choose a unit.';
 }
 
-// Parses and validates b.packs (JSON string or array). Returns { error, fields } | { packs, warnings } | {} when absent.
+// JSON sent as a form field (the item form is multipart). undefined = cannot be read.
+function readJson(v, blank) {
+  if (typeof v !== 'string') return v;
+  try { return v.trim() === '' ? blank : JSON.parse(v); } catch (e) { return undefined; }
+}
+
+// Works out the item's packaging and all its pack rows after a save, from b.packs (Dozen, Sack...) and b.packaging
+// (case and inner box with their prices, see lib/packaging.js). Whichever is missing stays as it is, and case / inner
+// box rows inside b.packs are ignored: only b.packaging changes them.
+// Returns { error, fields } | { data, packs, warnings } | { data: {} } when neither is sent.
 async function parsePacks(b, retail, itemId) {
-  if (b.packs === undefined) return {};
-  let raw = b.packs;
-  if (typeof raw === 'string') {
-    try { raw = raw.trim() === '' ? [] : JSON.parse(raw); } catch (e) { raw = null; }
-  }
-  if (!Array.isArray(raw)) {
+  if (b.packs === undefined && b.packaging === undefined) return { data: {} };
+  const bad = (fields) => ({ error: 'Check the highlighted fields.', fields });
+  const raw = readJson(b.packs, []);
+  if (b.packs !== undefined && !Array.isArray(raw)) {
     const m = 'Packs could not be read.';
-    return { error: 'Check the highlighted fields.', fields: { packs: m, packErrors: [{ index: -1, message: m }] } };
+    return bad({ packs: m, packErrors: [{ index: -1, message: m }] });
   }
+  const pg = b.packaging === undefined ? null : parsePackaging(readJson(b.packaging, null));
+  if (pg && Object.keys(pg.fields).length) return bad(pg.fields);
+
   const types = new Map((await prisma.packType.findMany()).map((t) => [t.id, t]));
-  const kept = itemId ? await prisma.itemPack.findMany({ where: { itemId }, select: { packTypeId: true } }) : [];
-  const v = validatePacks(raw, types, retail, new Set(kept.map((k) => k.packTypeId)));
+  const codeOf = (typeId) => types.get(Number(typeId))?.code || null;
+  const saved = itemId ? await prisma.itemPack.findMany({ where: { itemId }, orderBy: { id: 'asc' } }) : [];
+  const asSent = (p) => ({ packTypeId: p.packTypeId, size: p.size, price: p.price / 100 });
+
+  const others = b.packs === undefined
+    ? saved.filter((p) => !codeOf(p.packTypeId)).map((p) => ({ row: asSent(p), index: -1 }))
+    : raw.map((row, index) => ({ row, index })).filter((x) => !codeOf(x.row && x.row.packTypeId));
+  const levels = pg ? packagingPacks(pg, types.values()) : saved.filter((p) => codeOf(p.packTypeId)).map(asSent);
+
+  const v = validatePacks([...others.map((x) => x.row), ...levels], types, retail, new Set([...saved, ...levels].map((p) => p.packTypeId)));
   if (v.errors.length) {
-    return { error: 'Check the highlighted fields.', fields: { packs: 'Fix the pack prices.', packErrors: v.errors } };
+    const fields = {};
+    for (const e of v.errors) {
+      const level = levels[e.index - others.length];
+      if (level) fields[codeOf(level.packTypeId) === 'CS' ? 'casePcs' : 'innerPcs'] = e.message;
+      else (fields.packErrors ||= []).push({ index: others[e.index].index, message: e.message });
+    }
+    if (fields.packErrors) fields.packs = 'Fix the pack prices.';
+    return bad(fields);
   }
-  return { packs: v.packs, warnings: v.warnings };
+  return { data: pg ? { casePcs: pg.casePcs, innerPcs: pg.innerPcs } : {}, packs: v.packs, warnings: [...v.warnings, ...(pg ? pg.warnings : [])] };
 }
 
 const sendItem = (res, status, item, warnings) => res.status(status).json({ item: shapeItem(item), ...(warnings && warnings.length ? { warnings } : {}) });
@@ -148,7 +174,7 @@ router.post('/', ...editors, imageUpload.single('photo'), wrap(async (req, res) 
   const imageUrl = req.file ? await savePhoto(req.file) : null;
   const item = await prisma.$transaction(async (tx) => {
     const created = await tx.item.create({
-      data: { ...rest, qtyOnHand: qty, imageUrl, createdById: req.user.id }
+      data: { ...rest, ...pk.data, qtyOnHand: qty, imageUrl, createdById: req.user.id }
     });
     if (qty > 0) await tx.stockMove.create({ data: { itemId: created.id, change: qty, reason: 'initial', byId: req.user.id } });
     if (pk.packs && pk.packs.length) await tx.itemPack.createMany({ data: pk.packs.map((p) => ({ ...p, itemId: created.id })) });
@@ -169,6 +195,7 @@ router.put('/:id', ...editors, imageUpload.single('photo'), wrap(async (req, res
   if (data.sku && (await skuConflict(res, data.sku, id))) return;
 
   delete data.qty;
+  Object.assign(data, pk.data);
   if (req.file) data.imageUrl = await savePhoto(req.file);
   const item = await prisma.$transaction(async (tx) => {
     const before = await tx.item.findUnique({ where: { id }, include });
