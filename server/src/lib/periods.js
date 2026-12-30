@@ -108,10 +108,32 @@ function resolvePeriod(preset, { from, to } = {}, now = new Date()) {
   return { from: startOfDay(a), to: startOfDay(b + 1), fromDate: iso(a), toDate: iso(b), label, unit, bucket, buckets };
 }
 
+// Buckets for an item's sales graph, oldest first, ending with the one we are in now (`current`, still filling up):
+// 30d = days, 12w = weeks starting Monday, 12m = calendar months. Returns null for an unknown range.
+function trendBuckets(range, now = new Date()) {
+  const today = dayOf(now);
+  const make = (a, b, tick, label) => ({ tick, label, start: startOfDay(a), end: startOfDay(b + 1), current: a <= today && today <= b });
+  const buckets = [];
+  if (range === '30d') {
+    for (let d = today - 29; d <= today; d++) buckets.push(make(d, d, md(d), `${DOW[fields(d).dow]}, ${md(d)}`));
+  } else if (range === '12w') {
+    const monday = today - ((fields(today).dow + 6) % 7);
+    for (let a = monday - 77; a <= monday; a += 7) buckets.push(make(a, a + 6, md(a), rangeLabel(a, a + 6)));
+  } else if (range === '12m') {
+    const f = fields(today);
+    for (let i = -11; i <= 0; i++) { // Date.UTC rolls a negative month into the year before
+      const a = toDayNum(f.y, f.m + i, 1);
+      const m = fields(a);
+      buckets.push(make(a, toDayNum(f.y, f.m + i + 1, 1) - 1, MON[m.m], `${MON[m.m]} ${m.y}`));
+    }
+  } else return null;
+  return buckets;
+}
+
 // Index of the bucket containing `instant`, or -1.
 function bucketIndex(buckets, instant) {
   const t = instant.getTime();
   return buckets.findIndex((x) => t >= x.start.getTime() && t < x.end.getTime());
 }
 
-module.exports = { resolvePeriod, bucketIndex, parseIso, dayOf, startOfDay, RANGE_ERROR, LENGTH_ERROR };
+module.exports = { resolvePeriod, trendBuckets, bucketIndex, parseIso, dayOf, startOfDay, RANGE_ERROR, LENGTH_ERROR };

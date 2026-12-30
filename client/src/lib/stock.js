@@ -38,7 +38,22 @@ export function restockPlan(mode, text, current) {
   return { qty: n - current, reason: 'adjustment', after: n };
 }
 
-export const outOfStockCount = (items) => items.filter((i) => i.qtyOnHand <= 0).length;
+// Warehouse stock only. 'out' = nothing left, 'low' = at or below the item's own reorder level (0 = never low), else 'ok'.
+export const stockStatus = (i) => (i.qtyOnHand <= 0 ? 'out' : i.qtyOnHand <= (i.reorderLevel || 0) ? 'low' : 'ok');
+
+// Totals for the boxes above the item list. noLevels: no item has a reorder level yet, so nothing can be low.
+export function itemSummary(items) {
+  const count = (s) => items.filter((i) => stockStatus(i) === s).length;
+  return { total: items.length, low: count('low'), out: count('out'), noLevels: items.every((i) => !i.reorderLevel) };
+}
+
+// The list on screen: search text (name or SKU) plus the box that is on. categoryId 'none' = items without a category.
+export function filterItems(items, { q = '', status = null, categoryId = null } = {}) {
+  const t = q.trim().toLowerCase();
+  return items.filter((i) => (!t || i.name.toLowerCase().includes(t) || (i.sku || '').toLowerCase().includes(t))
+    && (!status || stockStatus(i) === status)
+    && (categoryId === null || (i.category?.id ?? 'none') === categoryId));
+}
 
 // "Bigas: 10 → 4 kgs" or "Bigas: removed (out of stock)". plural(unit) gives the display plural.
 export function cutLabel(c, plural = (u) => u) {

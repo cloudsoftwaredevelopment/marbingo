@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseQty, countDiff, restockPlan, outOfStockCount, cutLabel, hasStockCuts } from '../src/lib/stock.js';
+import { parseQty, countDiff, restockPlan, filterItems, itemSummary, stockStatus, cutLabel, hasStockCuts } from '../src/lib/stock.js';
 
 test('parseQty', () => {
   assert.equal(parseQty('12'), 12);
@@ -30,8 +30,30 @@ test('restockPlan', () => {
   assert.ok(restockPlan('count', 'x', 10).error);
 });
 
-test('outOfStockCount counts zero and below', () => {
-  assert.equal(outOfStockCount([{ qtyOnHand: 0 }, { qtyOnHand: -2 }, { qtyOnHand: 1 }]), 2);
+const stock = [
+  { name: 'Bigas', sku: 'B1', qtyOnHand: 0, reorderLevel: 5, category: { id: 1 } },
+  { name: 'Kape', sku: null, qtyOnHand: -2, reorderLevel: 0, category: null },
+  { name: 'Asukal', sku: '4800', qtyOnHand: 5, reorderLevel: 5, category: { id: 2 } },
+  { name: 'Asin', sku: '4801', qtyOnHand: 1, reorderLevel: 0, category: { id: 2 } },
+];
+const names = (f) => filterItems(stock, f).map((i) => i.name);
+
+test('stockStatus: out beats low, and a reorder level of 0 is never low', () => {
+  assert.deepEqual(stock.map(stockStatus), ['out', 'out', 'low', 'ok']);
+});
+
+test('itemSummary counts each item once', () => {
+  assert.deepEqual(itemSummary(stock), { total: 4, low: 1, out: 2, noLevels: false });
+  assert.deepEqual(itemSummary([{ qtyOnHand: 1, reorderLevel: 0 }]), { total: 1, low: 0, out: 0, noLevels: true });
+});
+
+test('filterItems: search, box and category work together', () => {
+  assert.equal(names({}).length, 4);
+  assert.deepEqual(names({ q: ' as ' }), ['Bigas', 'Asukal', 'Asin']);
+  assert.deepEqual(names({ q: '480' }), ['Asukal', 'Asin']);
+  assert.deepEqual(names({ status: 'out' }), ['Bigas', 'Kape']);
+  assert.deepEqual(names({ q: 'as', status: 'low', categoryId: 2 }), ['Asukal']);
+  assert.deepEqual(names({ categoryId: 'none' }), ['Kape']);
 });
 
 test('cutLabel and hasStockCuts', () => {
